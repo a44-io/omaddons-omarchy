@@ -2,18 +2,138 @@
   "schemaVersion": 1,
   "id": "a44.omaddons",
   "name": "omaddons",
-  "version": "0.1.0",
+  "version": "0.3.0-rc.1",
   "author": "A44 Labs",
   "license": "MIT",
-  "description": "World of Warcraft addons on every client: updates, Lua errors and WTF backups. One click installs omaddons and its bar widget.",
-  "kinds": ["bar-widget"],
-  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "description": "World of Warcraft addons on every client: updates, Lua errors and WTF backups, from the omaddons CLI.",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "service": "w-5b428b8274338375/Service.qml",
+    "barWidget": "w-5b428b8274338375/BarWidget.qml"
+  },
   "barWidget": {
     "displayName": "omaddons",
-    "description": "Sets up the omaddons bar widget: installs the omaddons CLI if needed, then puts the full widget in this button's place.",
+    "description": "One gamepad for every WoW client: a badge for pending addon updates, urgent when something is broken or an addon threw Lua errors, and a keyboard panel to update, undo, back up and restore. Every action is an omaddons command line, recorded and undoable.",
     "category": "Games",
-    "aliases": ["omaddons", "wow", "warcraft", "addons"],
+    "aliases": [
+      "omaddons",
+      "wow",
+      "warcraft",
+      "addons"
+    ],
     "allowMultiple": false,
-    "defaultSection": "right"
+    "defaultSection": "right",
+    "defaults": {
+      "binary": "",
+      "panelWidth": 600,
+      "autoCheck": "On",
+      "notifyUpdates": "Off",
+      "notifyErrors": "On",
+      "notifyWhilePlaying": "Off",
+      "refreshIntervalSec": 300,
+      "keyHint": "On",
+      "autoUpdate": "Off"
+    },
+    "schema": [
+      {
+        "key": "binary",
+        "type": "path",
+        "label": "omaddons binary",
+        "defaultValue": "",
+        "description": "Empty runs the omaddons on your PATH, then the path it reports. Set a path to run another build."
+      },
+      {
+        "key": "panelWidth",
+        "type": "integer",
+        "label": "Panel width",
+        "min": 400,
+        "max": 800,
+        "step": 20,
+        "defaultValue": 600,
+        "description": "How wide the panel opens, from 400 to 800 px; z in the panel fills the screen."
+      },
+      {
+        "key": "autoCheck",
+        "type": "enum",
+        "label": "Check for updates when due",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "defaultValue": "On",
+        "description": "Run omaddons outdated in the background when a client's last check is older than check_interval_hours in omaddons' config.toml."
+      },
+      {
+        "key": "autoUpdate",
+        "type": "enum",
+        "label": "Update addons by themselves",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "defaultValue": "Off",
+        "description": "After a background check, while no game runs, routine updates (exactly what the Updates view shows: nothing new, replaced or moved) install by themselves, and a notification offers Undo in History. A failure turns this Off. Off: updates wait for you."
+      },
+      {
+        "key": "notifyUpdates",
+        "type": "enum",
+        "label": "Notify about new updates",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "defaultValue": "Off",
+        "description": "A notification when a check finds updates that weren't there before."
+      },
+      {
+        "key": "notifyErrors",
+        "type": "enum",
+        "label": "Notify about Lua errors after a session",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "defaultValue": "On",
+        "description": "A notification once you quit, if the session left new Lua errors."
+      },
+      {
+        "key": "notifyWhilePlaying",
+        "type": "enum",
+        "label": "Notify while a game runs",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "defaultValue": "Off",
+        "description": "Off keeps notifications quiet while a World of Warcraft client runs (or might), and says what came up in one notification when the last one stops."
+      },
+      {
+        "key": "refreshIntervalSec",
+        "type": "integer",
+        "label": "Fallback refresh (seconds)",
+        "min": 30,
+        "max": 3600,
+        "step": 30,
+        "defaultValue": 300,
+        "description": "Safety-net refresh behind the doorbell; 15 s while the panel is open."
+      },
+      {
+        "key": "keyHint",
+        "type": "enum",
+        "label": "Show the keybinding tip",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "defaultValue": "On",
+        "description": "After the panel is first opened by mouse, a card shows the line that binds a key to it. Seeing it turns this Off."
+      }
+    ]
+  },
+  "omaddons": {
+    "contract_min": "1.2"
   }
 }

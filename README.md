@@ -1,6 +1,6 @@
 # omaddons for Omarchy
 
-The Omarchy bar widget for [omaddons](https://github.com/a44-io/omaddons), a World of Warcraft addon manager for Linux. It finds every WoW client on the machine and shows pending addon updates, Lua errors and WTF backups. Every change it makes can be undone.
+The Omarchy bar widget for [omaddons](https://github.com/a44-io/omaddons), a World of Warcraft addon manager for Linux. It finds every WoW client on the machine and shows pending addon updates, Lua errors and WTF backups, with a keyboard panel to update, undo, back up and restore. Every change it makes is an omaddons command line, recorded in omaddons' history and undoable.
 
 <table>
 <tr>
@@ -15,7 +15,23 @@ The Omarchy bar widget for [omaddons](https://github.com/a44-io/omaddons), a Wor
 </tr>
 </table>
 
-This repository holds the setup button, not the widget itself. The omaddons program renders the widget for your machine: the widget records where omaddons lives and stays at the same version, so it can't be a plain git checkout. The button installs omaddons if you don't have it, then installs the widget, which takes the button's place on the bar.
+This repository is the widget itself: what `omarchy plugin add` clones is what runs, and `omarchy plugin update` updates it. The widget does the work through the omaddons program, which you install first.
+
+## Requirements
+
+- Omarchy with shell plugin support.
+
+- Linux on x86_64, the platform omaddons is built for.
+
+- omaddons 0.3.0 or later (its JSON contract 1.2 or a later 1.x), installed with mise, which Omarchy ships:
+
+  ```bash
+  mise use -g github:a44-io/omaddons
+  ```
+
+  Omarchy activates mise in your shell and desktop session, which puts `omaddons` on your `PATH`. omaddons' own [installation guide](https://github.com/a44-io/omaddons#installation) lists the other ways to install it.
+
+With no omaddons on your `PATH`, the widget shows the command above with **Copy command** and runs nothing else.
 
 ## Install
 
@@ -23,104 +39,61 @@ This repository holds the setup button, not the widget itself. The omaddons prog
 omarchy plugin add https://github.com/a44-io/omaddons-omarchy.git --enable
 ```
 
-Click the gamepad on the bar. Its panel says what it found and offers one button: **Install omaddons 0.2.1 and the widget**, or **Install the widget** when that release is already installed. The button:
+`omaddons omarchy install` adds this repository through Omarchy the same way, and places the widget on the bar. Bind a key to the panel in `~/.config/hypr/bindings.lua`:
 
-1. Asks mise where omaddons 0.2.1 is installed (`mise where`, which is local and offline), and hashes its binary.
-2. If it isn't installed, installs exactly that release with mise, then hashes the downloaded binary:
-
-   ```bash
-   mise use -g github:a44-io/omaddons@0.2.1
-   ```
-
-   When another omaddons is already on your `PATH`, it runs `mise install github:a44-io/omaddons@0.2.1` instead, so your own mise configuration stays as it is.
-3. Runs that verified binary's `omarchy install`. That puts the widget in this plugin's folder, `~/.config/omarchy/plugins/a44.omaddons`, and reloads Omarchy's plugins. The widget appears where the button was.
-
-If anything fails, the panel shows mise's or omaddons' own message, with **Try again** and **Copy command** for doing it by hand.
-
-Already have omaddons? `omaddons omarchy install` does the same without this plugin. The button never runs an omaddons it did not verify.
-
-## The pinned release
-
-The button installs and runs one omaddons release. That release is pinned in `BarWidget.qml`, together with the SHA-256 of its `omaddons` binary:
-
-| | |
-|---|---|
-| Release | [`v0.2.1`](https://github.com/a44-io/omaddons/releases/tag/v0.2.1) |
-| Binary SHA-256 | `0b0353001971176dc2ef6e545193962c11bed65c9ecd4e30ddcc38ce5c18091b` |
-
-Before it runs anything, the button hashes the installed binary and compares it with the pinned digest. On a mismatch it refuses: the panel shows both digests and runs nothing. What runs on your machine is therefore fixed by this repository's reviewed commit. The button never runs a later release, or a release someone replaced. To check the pin yourself:
-
-```bash
-curl -fsSLO https://github.com/a44-io/omaddons/releases/download/v0.2.1/omaddons-0.2.1-x86_64-unknown-linux-gnu.tar.gz
-tar xzf omaddons-0.2.1-x86_64-unknown-linux-gnu.tar.gz omaddons && sha256sum omaddons
+```lua
+o.bind("SUPER + ALT + W", "WoW addons", { panel = "a44.omaddons" })
 ```
 
-The release is built from the `v0.2.1` tag of [a44-io/omaddons](https://github.com/a44-io/omaddons) by its `scripts/release.sh`.
+## What it runs
 
-## Requirements
+Each command is an argument list, never a shell or a string, and runs in your desktop session's environment: the widget sets no variable of its own.
 
-- Omarchy with shell plugin support. Omarchy activates mise in your shell and your desktop session, which is what puts `omaddons` on your `PATH`.
-- Linux on x86_64, the platform omaddons releases are built for.
-- mise, which Omarchy ships.
+- `omaddons`: the binary its `binary` setting names, or else `omaddons` from your `PATH` until omaddons' `status` reports the path to run it by. Every argument list comes from the widget's fixed command table, or from a command omaddons printed that the widget's classifier accepts. A change that replaces or removes something shows its preview first, and the widget changes addons with no key pressed only for automatic updates, which are off until you turn them on.
+- `inotifywait`, on the directory omaddons' `status` names, to hear when omaddons' state changed.
+- `wl-copy`, with the text it copies on its standard input, never in its arguments, and `wl-paste`, to read an addon list you paste.
+- `omarchy-notification-send`, for notifications that carry names and counts only.
+- `omarchy-launch-browser`, only for an `https` link to GitHub, WoWInterface, Tukui or WowAce; `xdg-open`, only for a client's `AddOns` folder; `omarchy-launch-config-editor`, only for the `config.toml` path omaddons reported.
+- `omarchy-shell shell summon a44.omaddons {}`, to open its panel, only when Omarchy's shell has no summon call.
+
+It never downloads or installs anything, never writes a file, and never changes its own folder: only Omarchy's plugin commands add, update and remove it. Commands it shows for you to run, such as the ones below, it copies to the clipboard and never runs.
 
 ## Updating
 
-Once installed, the widget is no longer this button. omaddons renders it, and the widget updates itself whenever omaddons is upgraded. `omarchy plugin update` has nothing to do for it, because it is not a git checkout.
+- The widget: `omarchy plugin update a44.omaddons`.
+- omaddons: `mise upgrade github:a44-io/omaddons`.
 
-omaddons upgrades only when you ask it to, with `mise use -g github:a44-io/omaddons@latest` (or a specific version). The widget then notices the new version and reinstalls itself from it.
+The widget reads any omaddons whose JSON contract is 1.x from the minimum its manifest names (`omaddons.contract_min`), whatever its version, so either one updates on its own. When they no longer match, the panel turns read-only and says which one to update:
 
-When omaddons publishes a release, this repository moves its pin in a commit that the Omarchy plugin marketplace reviews before publishing. Until then, new installs keep getting the pinned release.
+- **omaddons is older than this panel needs**: upgrade omaddons with the mise command above.
+- **This panel is older than omaddons**: update the widget with `omarchy plugin update a44.omaddons`.
+
+Each card shows its command with **Copy command**, and **Retry** asks again.
 
 ## Removal
 
 ```bash
-omarchy plugin remove a44.omaddons --yes
+omarchy plugin remove a44.omaddons
 ```
 
-This removes the button, or the widget once it is installed. `omaddons omarchy remove` also removes the widget, and records the removal in omaddons' history.
-
-Neither command uninstalls omaddons itself. If this button installed it, remove it with:
+That removes the widget. `omaddons omarchy remove` does the same and records it in omaddons' history. Neither removes omaddons itself; to remove it as well:
 
 ```bash
 mise unuse -g github:a44-io/omaddons            # out of mise's global configuration
 mise uninstall --all github:a44-io/omaddons     # and off the disk
 ```
 
-If the button installed it beside another omaddons, the second command alone is enough.
+`mise unuse` alone leaves the installed release on the disk.
 
-## What it runs
-
-The button has no network access of its own: mise downloads the release from GitHub. It never uses sudo. It runs only these commands, each as an argument list:
-
-```text
-sh -c <fixed probe> sh github:a44-io/omaddons@0.2.1   # mise where, then sha256sum of that binary; command -v omaddons, only to name it
-mise use -g github:a44-io/omaddons@0.2.1              # only when 0.2.1 is not installed (mise install … beside another omaddons)
-setsid -w <verified binary> --actor widget --reason "setup plugin" omarchy install
-omarchy-shell shell rescanPlugins                     # only if the shell hasn't picked up the widget after 15 s
-wl-copy -- <command>                                  # Copy command, after a failure
-```
-
-The probe is a fixed script, and the pinned tool reaches it as an argument. It runs no omaddons: an omaddons found on your `PATH` is only named in the panel.
-
-Scripts and agents can drive the button over IPC:
+## IPC
 
 ```bash
-omarchy-shell a44.omaddons.setup state   # {"phase": "ready", "pinned": "github:a44-io/omaddons@0.2.1", "sha256": …, "binary": …}
-omarchy-shell a44.omaddons.setup setUp   # the same as pressing the panel's button
-omarchy-shell a44.omaddons.setup check   # look again
+omarchy-shell a44.omaddons state          # the panel's state as one JSON object
+omarchy-shell a44.omaddons refresh        # read omaddons' status again
+omarchy-shell a44.omaddons check          # check for addon updates
+omarchy-shell a44.omaddons show updates   # open the panel at a view: updates, installed, search, errors, issues, backups or history
 ```
-
-`setsid -w` runs the install in a session of its own. The install replaces this button, which unloads it, and the separate session lets the install finish anyway. If the install fails, its message still reaches the panel.
-
-## Moving the pin
-
-When a44-io/omaddons publishes a release:
-
-1. `argc release vX.Y.Z` in a44-io/omaddons prints the new binary's SHA-256. Check it against the published tarball, as above.
-2. In `BarWidget.qml`, set `pinnedVersion` and `pinnedSha256`. Set the same values in `tests/tst_setup.qml` and in this README's table and commands.
-3. Run `tests/run.sh` and `omarchy-plugin-validate .`, then commit and push.
-4. Ask the marketplace to publish the new commit with its [verify form](https://github.com/omacom/omarchy-plugin-marketplace/issues/new?template=verify-plugin.yml): **Verify and publish a newer upstream commit**, with the full SHA of the new HEAD.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT: the `LICENSE` file beside this README.
