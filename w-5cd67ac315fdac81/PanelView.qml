@@ -501,6 +501,13 @@ Item {
   // The key `name` (Model.keyName's) where the panel stands: its KEYMAP action run, its
   // note shown when it acts only in other views, or nothing.
   function act(name) {
+    // The first run's card, while it shows, before the view (omad-0f54m): Enter with no
+    // row highlighted presses its first button, as a click does; n its Not now.
+    var onCard = Model.onboardingKey(name, !!onboarding && !cardMode, cursorActive && rowCount > 0)
+    if (onCard !== "") {
+      keyNote = ""
+      return runOnboarding(onCard === "not_now" ? "not_now" : String(onboarding.buttons[0].name))
+    }
     var key = Model.panelKey(name, keyContext)
     keyNote = ""
     if (!key) return false
@@ -962,7 +969,8 @@ Item {
                 objectName: "checkButton"
                 // U+F04E6 nf-md-sync: it spins while a check runs (UX-01).
                 iconText: String.fromCodePoint(0xF04E6)
-                tooltipText: Model.withKey(spinning ? "Checking…" : "Check now", "check")
+                // It names what it checks: updates, never "refresh" (omad-8c50i.9).
+                tooltipText: Model.withKey(Model.copy(spinning ? "check.running" : "check.action"), "check")
                 Accessible.role: Accessible.Button
                 Accessible.name: tooltipText
                 readonly property bool spinning: !!root.svc && root.svc.checking === true
@@ -1651,7 +1659,7 @@ Item {
 
       Repeater {
         objectName: "helpSections"
-        model: root.helpOpen ? Model.helpSections(root.keyContext) : []
+        model: root.helpOpen ? Model.helpSections(root.keyContext, !!root.onboarding && !root.cardMode) : []
 
         Column {
           required property var modelData
@@ -1767,7 +1775,7 @@ Item {
     ChangePage {}
   }
 
-  // A backup's page (1n2p.29): what it holds, Restore… and Delete….
+  // A backup's page (1n2p.29): what it holds, Restore settings and Delete.
   Component {
     id: backupPageComponent
     BackupPage {}

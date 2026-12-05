@@ -38,7 +38,6 @@ var stringList = Shared.stringList
 var INSTANT_PATTERN = Shared.INSTANT_PATTERN
 var instantMs = Shared.instantMs
 var sinceText = Shared.sinceText
-var ageText = Shared.ageText
 var isSafeHost = Shared.isSafeHost
 var isSafeUrl = Shared.isSafeUrl
 var dateText = Shared.dateText
@@ -458,6 +457,7 @@ var VIEW_GLYPHS = { "updates": 0xF0CE1, "installed": 0xF0431, "search": 0xF0349,
 var KEY_CONTEXTS = [
   { "id": "panel", "title": "Anywhere" },
   { "id": "view", "title": "Every view" },
+  { "id": "onboarding", "title": "First-run card" },
   { "id": "updates", "title": "Updates" },
   { "id": "installed", "title": "Addons" },
   { "id": "search", "title": "Search" },
@@ -504,6 +504,8 @@ var KEYMAP = [
   { "keys": ["o"], "context": "view", "action": "open", "label": "open the chosen client's AddOns folder (under All, the row's client)", "hint": "o" },
   { "keys": ["b"], "context": "view", "action": "backup", "label": "back up the chosen client's settings now, or every client's", "hint": "b" },
   { "keys": ["d"], "context": "view", "action": "dismiss", "label": "mark the new Lua errors shown as seen", "hint": "d" },
+  { "keys": ["Enter", "Space"], "context": "onboarding", "action": "onboard", "label": "the card's first button (Take over, Install BugGrabber, Copy the line), while no row is highlighted", "hint": "Enter" },
+  { "keys": ["n"], "context": "onboarding", "action": "not_now", "label": "the card's Not now", "hint": "n" },
   { "keys": ["Enter", "Space"], "context": "updates", "action": "enter", "label": "open the addon's page", "hint": "Enter" },
   { "keys": ["u"], "context": "updates", "action": "update", "label": "update this addon", "hint": "u", "nothing": "Nothing to update here" },
   { "keys": ["p"], "context": "updates", "action": "pin", "label": "pin or unpin it", "hint": "p", "nothing": "Nothing to pin here" },
@@ -643,6 +645,17 @@ function panelKey(name, context) {
   return null
 }
 
+// What the key `name` does to the first run's card above the views while it `shows`
+// (omad-0f54m, design doc J5): "onboard", its first button, for Enter or Space while no
+// row is `highlighted`; "not_now" for n; "" for a key that stays the view's. The card
+// comes first, as it does on screen: a highlighted row keeps its Enter.
+function onboardingKey(name, shows, highlighted) {
+  if (shows !== true) return ""
+  var row = keyRow(name, "onboarding")
+  if (!row || (row.action === "onboard" && highlighted === true)) return ""
+  return row.action
+}
+
 // What a dialog does with the key `name` (KEYMAP's sheet rows): "cancel", "line",
 // "switch", "confirm", "press", or "inert" (every other key is the dialog's too, and
 // does nothing). A confirming key that is auto-repeat is inert: Yes needs a fresh press,
@@ -693,11 +706,13 @@ function contextTitle(id) {
 }
 
 // The key reference for `context` (a view's name, or "card"): its own rows first, then
-// the frame's, then a dialog's, each `{title, rows: [{hint, label}]}`.
-function helpSections(context) {
+// the frame's, then a dialog's, each `{title, rows: [{hint, label}]}`. While the first
+// run's card shows (`onboarding`), its keys come first, as the card does on screen.
+function helpSections(context, onboarding) {
   var ids = keyScopes(context).slice().reverse()
   // A view's box (Search's search box, Addons' filter box) right after its own keys.
   if (VIEW_BOXES.hasOwnProperty(context)) ids.splice(1, 0, VIEW_BOXES[context])
+  if (onboarding === true) ids.unshift("onboarding")
   ids = ids.concat(["sheet"])
   return ids.map(function(id) {
     return {
@@ -797,22 +812,37 @@ function heroState(summary, targets, filter, machineIssues, busy) {
   return busy ? "busy" : "quiet"
 }
 
-// The freshness footer (§2.1, §6.4): "6 clients · checked 25 min ago · Retail
-// running"; under one client "checked 25 min ago · running". The check is the scope's
-// oldest; "never checked" when none was. A missing client is not counted.
+// Whether no client in `filter`'s scope manages an addon: every live client there
+// reports `addons` 0 (omad-8c50i.4). A client whose counts are unknown (null) may manage
+// some, so it is never called empty; no live client in scope is not "none" either.
+function managesNone(targets, filter) {
+  var live = liveTargets(scopeTargets(targets, filter))
+  return live.length > 0 && live.every(function(t) { return t.addons === 0 })
+}
+
+// The freshness footer (§2.1, §6.4), which says only what is unusual (omad-8c50i.9):
+// when updates were last checked, the scope's oldest check, while a client in scope
+// manages an addon; and who runs. "Updates checked 25 min ago · Retail running"; under
+// one client "Updates checked 25 min ago · running"; "" when neither is to say. No
+// client count: the open Dropdown names them.
 function footerText(summary, targets, filter, nowMs) {
   if (!summary) return ""
   var scoped = scopeTargets(targets, filter)
-  var parts = filter ? [] : [plural(liveTargets(scoped).length, "client")]
+  var parts = []
   var oldest = null
   for (var i = 0; i < scoped.length; i++) {
     var checked = scoped[i].updates ? scoped[i].updates.checkedAt : null
     if (checked && (!oldest || instantMs(checked) < instantMs(oldest))) oldest = checked
   }
-  if (scoped.length > 0) parts.push(oldest ? ageText(oldest, nowMs) : "never checked")
+  var since = oldest && !managesNone(targets, filter) ? sinceText(oldest, nowMs) : ""
+  if (since) parts.push(copy("footer.checked", { "age": since }))
   var facts = scopeFacts(targets, filter, [])
-  if (facts.running.length > 0) parts.push(filter ? "running" : joinNames(facts.running) + " running")
-  return parts.join(" · ")
+  if (facts.running.length > 0) {
+    parts.push(filter ? copy("footer.running.scope") : copy("footer.running", { "clients": joinNames(facts.running) }))
+  }
+  var text = parts.join(" · ")
+  // A line's first word starts with a capital: "Running" alone under one client.
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
 // The scope Dropdown's options (§2.1, §2.2): "All clients · 3 updates · 2 new errors"
@@ -2359,17 +2389,33 @@ function backupProof(b) {
   return COPY.hasOwnProperty("backup.proof." + baseline) ? copy("backup.proof." + baseline) : copy("backup.proof.verified")
 }
 
-// A client's automatic backups in words (design doc §7, the Backups card): on, off, or
-// what keeps them from working; "" when nothing says.
-function autoSentence(auto) {
+// A client's automatic backups as one state: "off"; "space_low", "no_reflink" or
+// "failed", what keeps them from working; "on"; "" when nothing says.
+function autoState(auto) {
   if (!auto || !auto.mode) return ""
-  if (auto.mode === "off") return copy("backups.auto.off")
+  if (auto.mode === "off") return "off"
   var result = auto.last ? auto.last.result : ""
-  if (result === "space_low") return copy("backups.auto.space_low")
+  if (result === "space_low") return "space_low"
   // Only `daily` needs clones: `daily-copy` copies where the drive cannot clone.
-  if (auto.mode === "daily" && (auto.capability === "unsupported" || result === "no_reflink")) return copy("backups.auto.no_reflink")
-  if (result === "failed") return copy("backups.auto.failed")
-  return copy("backups.auto.on")
+  if (auto.mode === "daily" && (auto.capability === "unsupported" || result === "no_reflink")) return "no_reflink"
+  if (result === "failed") return "failed"
+  return "on"
+}
+
+// A client's automatic backups in a sentence (design doc §7, omad-8c50i.12): "Automatic
+// backups are on.", off, or what keeps them from working; "" when nothing says. The free
+// space (`freeBytes`) shows only here, when low space paused them: elsewhere the number
+// has nothing to be compared with.
+function autoSentence(auto, freeBytes) {
+  var state = autoState(auto)
+  if (state === "") return ""
+  if (state === "on") return copy("backups.auto.on")
+  if (state === "off") return copy("backups.auto.off")
+  if (state === "no_reflink") return copy("backups.auto.no_reflink")
+  if (state === "failed") return copy("backups.auto.failed")
+  // The widget is not told the floor below which they pause: it names the free space alone.
+  return typeof freeBytes === "number" ? copy("backups.auto.space_low", { "free": bytesText(freeBytes) })
+    : copy("backups.auto.space_low.unknown")
 }
 
 var BACKUP_GLYPH = 0xF003C
@@ -2408,19 +2454,21 @@ function backupRow(t, b, index, nowMs) {
   }
 }
 
-// A client card's lines (design doc §2.3, §7): its automatic backups and free space; how
-// many backups and the room they take, with the newest's age ("No backups of Retail
-// yet." with none); its undo data, when `status` measured it.
-function backupCardLines(t, status, client, nowMs) {
+// A client card's lines (design doc §2.3, §7), only what the view's header has not said
+// for every client in scope (omad-8c50i.12; `shared` is `{auto, none}`, null for a card
+// that says all of its own): its automatic backups; how many backups and the room they
+// take, with the newest's age, or "No backups yet." (its heading names the client); its
+// undo data, when `status` measured it.
+function backupCardLines(t, status, nowMs, shared) {
+  var said = shared || { "auto": "", "none": false }
   var lines = []
-  var free = typeof t.freeBytes === "number" ? copy("backups.free", { "size": bytesText(t.freeBytes) }) : ""
-  var first = dotted([autoSentence(t.auto), free])
-  if (first) lines.push(first)
+  var auto = autoSentence(t.auto, t.freeBytes)
+  if (auto && auto !== said.auto) lines.push(auto)
   if (t.unreadable) {
     // Its folder couldn't be listed: what it holds is unknown, never "none yet".
     lines.push(copy("backups.unreadable"))
   } else if (t.total === 0) {
-    lines.push(copy("state.empty.backups.client", { "client": client }))
+    if (!said.none) lines.push(copy("state.empty.backups"))
   } else {
     // A card from `status` alone (the list unread) shows none, so it says no "0 shown".
     lines.push(dotted([copy("backups.count", { "n": t.total }), typeof t.bytes === "number" ? bytesText(t.bytes) : "",
@@ -2436,14 +2484,20 @@ function backupCardLines(t, status, client, nowMs) {
   return lines
 }
 
-// The Backups view in the filter (design doc §2.3, 1n2p.29): a card per client (its
+// The Backups view in the filter (design doc §2.3, 1n2p.29, omad-8c50i.12): `header`,
+// the lines said once for every client in scope, and `sections`, a card per client (its
 // player name and whether it runs; backUp, the client's `b`; its lines; cleanUp, true
-// when retention would prune some of its undo data now), then its backups as rows,
+// when retention would prune some of its undo data now) with its backups as rows,
 // newest first as listed, walked by one cursor (`index`). The cleanup itself is the
 // client's retention problem in Issues, repaired there like any problem: the widget
 // lists problems generically and never matches one by its id (M4-D48), and composes no
 // deletion of its own.
-function backupSections(backups, filter, nowMs, statusTargets) {
+//
+// The header holds the automatic-backup sentence the live clients in scope all share
+// ("Automatic backups are on." with what a backup is), and "No backups yet." when none
+// of them has one; a card then says neither. A missing client's card says all of its
+// own and counts for neither.
+function backupView(backups, filter, nowMs, statusTargets) {
   var listed = backups && Array.isArray(backups.targets) ? backups.targets : []
   var known = Array.isArray(statusTargets) ? statusTargets : []
   // `backup list` names only clients with backups: every other client `status` knows
@@ -2459,22 +2513,39 @@ function backupSections(backups, filter, nowMs, statusTargets) {
       "unreadable": st.backups.unreadable === true })
   }
   targets = stableSort(targets, function(a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0 })
+  var scoped = targets.filter(function(t) { return !filter || t.id === filter })
+  var live = scoped.filter(function(t) {
+    var st = targetById(known, t.id)
+    return !(st && st.missing === true)
+  })
+  var autos = live.map(function(t) { return autoSentence(t.auto, t.freeBytes) })
+  var shared = {
+    "auto": autos.length > 0 && autos[0] !== "" && autos.every(function(a) { return a === autos[0] }) ? autos[0] : "",
+    "none": live.length > 0 && live.every(function(t) { return !t.unreadable && t.total === 0 })
+  }
+  var header = []
+  if (shared.auto) header.push(autoState(live[0].auto) === "on" ? shared.auto + " " + copy("backups.auto.on.what") : shared.auto)
+  if (shared.none) header.push(copy("state.empty.backups"))
   var sections = []
   var index = 0
-  for (var i = 0; i < targets.length; i++) {
-    var t = targets[i]
-    if (filter && t.id !== filter) continue
+  for (var i = 0; i < scoped.length; i++) {
+    var t = scoped[i]
     var status = targetById(known, t.id)
     var rows = []
     for (var j = 0; j < t.backups.length; j++) rows.push(backupRow(t, t.backups[j], index++, nowMs))
     // Titled with the client's player name, whether it runs (design doc §2.2).
     var group = clientGroup(known, t.id, "")
     sections.push({ "target": t.id, "title": group.title, "count": group.count,
-      "lines": backupCardLines(t, status, sheetClient(known, t.id, ""), nowMs),
+      "lines": backupCardLines(t, status, nowMs, live.indexOf(t) >= 0 ? shared : null),
       "backUp": backupRequest(t.id, known),
       "cleanUp": !!status && !!status.undoSnapshots && status.undoSnapshots.prunable > 0, "rows": rows })
   }
-  return sections
+  return { "header": header, "sections": sections }
+}
+
+// The Backups view's cards alone (backupView's `sections`).
+function backupSections(backups, filter, nowMs, statusTargets) {
+  return backupView(backups, filter, nowMs, statusTargets).sections
 }
 
 // `b`: the filtered client, or every client (no confirmation: creation is undoable and
@@ -2521,7 +2592,7 @@ function backupAddons(detail, target, id) {
 // A backup's page (design doc §2.4, 1n2p.29), pushed by Enter on its row: its client,
 // when and its kind; when exactly, its size and what it proves; its reason; the addons
 // whose settings it holds, each with the version that wrote them (each takes the cursor:
-// Enter restores that addon's settings from it); Restore… and Delete…. Null when the
+// Enter restores that addon's settings from it); Restore settings and Delete. Null when the
 // backup is no longer listed.
 function backupPage(backups, detail, target, id, statusTargets, nowMs) {
   var t = targetById(backups && backups.targets, target)

@@ -415,8 +415,9 @@ Item {
   }
 
   // Whether the check was taken: false when the network lane's queue is full (UX-42).
+  // Its label is what the activity bar and a failure card say it was (omad-8c50i.9).
   function check() {
-    return request({ "resource": "check", "template": "check", "lane": "network", "label": "Check now" })
+    return request({ "resource": "check", "template": "check", "lane": "network", "label": Model.copy("check.action") })
   }
 
   // The activity bar's Cancel: the read it shows stops (SIGTERM, then SIGKILL after the
@@ -502,7 +503,7 @@ Item {
 
   // ---- sharing an addon set (1n2p.37)
 
-  // Copy addon list: the chosen client's set (`filter`), or every client's, read with
+  // Copy list: the chosen client's set (`filter`), or every client's, read with
   // `export` on the local lane (it writes nothing) and put on the clipboard as the TOML
   // it printed (copyCommand). `done(ok, line)`, when given, hears what to flash: what was
   // copied, once wl-copy took it, or why nothing was (Model.exportedList). Whether the
@@ -534,7 +535,7 @@ Item {
     if (!copyCommand(list.text, function(ok) { answer(ok, Model.copyFlash(ok, list.line)) })) answer(false, Model.copy("share.copy.failed"))
   }
 
-  // Paste addon list: the clipboard read (pasteComponent: wl-paste, on no lane), checked
+  // Paste list: the clipboard read (pasteComponent: wl-paste, on no lane), checked
   // (Model.pastedList), then previewed as `sync -` on the chosen client (`filter`) or
   // every client, the text on its standard input: the plan sheet says what it would
   // change before anything does, and its Yes applies the stored plan. `done(refusal)`

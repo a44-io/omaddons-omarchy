@@ -57,7 +57,6 @@ var stringList = View.stringList
 var INSTANT_PATTERN = View.INSTANT_PATTERN
 var instantMs = View.instantMs
 var sinceText = View.sinceText
-var ageText = View.ageText
 var isSafeHost = View.isSafeHost
 var isSafeUrl = View.isSafeUrl
 var dateText = View.dateText
@@ -114,6 +113,7 @@ var keyScopes = View.keyScopes
 var keyRows = View.keyRows
 var keyRow = View.keyRow
 var panelKey = View.panelKey
+var onboardingKey = View.onboardingKey
 var dialogKey = View.dialogKey
 var helpKey = View.helpKey
 var actionRow = View.actionRow
@@ -131,6 +131,7 @@ var clientGroup = View.clientGroup
 var scopeFacts = View.scopeFacts
 var heroTitle = View.heroTitle
 var heroState = View.heroState
+var managesNone = View.managesNone
 var footerText = View.footerText
 var scopeOptions = View.scopeOptions
 var viewCounts = View.viewCounts
@@ -225,6 +226,7 @@ var bytesText = View.bytesText
 var dotted = View.dotted
 var backupKindText = View.backupKindText
 var backupProof = View.backupProof
+var autoState = View.autoState
 var autoSentence = View.autoSentence
 var BACKUP_GLYPH = View.BACKUP_GLYPH
 var RESTORE_GLYPH = View.RESTORE_GLYPH
@@ -232,6 +234,7 @@ var DELETE_GLYPH = View.DELETE_GLYPH
 var backupWhen = View.backupWhen
 var backupRow = View.backupRow
 var backupCardLines = View.backupCardLines
+var backupView = View.backupView
 var backupSections = View.backupSections
 var backupRequest = View.backupRequest
 var pruneRequest = View.pruneRequest
@@ -1955,6 +1958,8 @@ function targetOf(target) {
     // identify, omad-3oru), and dependencies nothing needs: what the Issues view's
     // suggestions and the first run's card count (1n2p.28).
     "adoptable": num(target.adoptable),
+    // The addons those folders make (omad-8c50i.8); null from a binary without it.
+    "adoptableAddons": typeof target.adoptable_addons === "number" ? num(target.adoptable_addons) : null,
     "orphans": num(target.orphans),
     "updates": updates ? {
       "available": num(updates.available), "pinned": num(updates.pinned), "blocked": num(updates.blocked),
@@ -2588,17 +2593,9 @@ function capturesNothing(t) {
   return !!t && !!t.errors && t.errors.capture === "none"
 }
 
-// Whether no client in `filter`'s scope manages an addon: every live client there
-// reports `addons` 0 (omad-8c50i.4). A client whose counts are unknown (null) may manage
-// some, so it is never called empty; no live client in scope is not "none" either.
-function managesNone(targets, filter) {
-  var live = liveTargets(scopeTargets(targets, filter))
-  return live.length > 0 && live.every(function(t) { return t.addons === 0 })
-}
-
 // The client a take-over offers next: the first live client in `filter`'s scope, in
 // order, that manages no addon and holds folders a take-over would adopt (`status`'s
-// `adoptable`, omad-3oru: an offer whose Take over… finds nothing is never made), and
+// `adoptable`, omad-3oru: an offer whose Take over finds nothing is never made), and
 // that `skip` (optional) passes over; null for none. The first run's card and the
 // Updates view's empty state both ask it, so they never name different clients
 // (omad-8c50i.4).
@@ -2611,6 +2608,15 @@ function takeOverTarget(targets, filter, skip) {
   return null
 }
 
+// What a take-over of `t` (a `targetOf` client) would adopt, as the first run's card and
+// the Issues view's suggestion both count it (omad-8c50i.8): `{n, addons}`, `status`'s
+// `adoptable_addons` in addons; from a binary without it, `adoptable`, which counts
+// folders, in folders, never called addons.
+function takeOverCount(t) {
+  if (t && typeof t.adoptableAddons === "number") return { "n": t.adoptableAddons, "addons": true }
+  return { "n": t ? num(t.adoptable) : 0, "addons": false }
+}
+
 // The first run's cards above the views (1n2p.32, design doc §6.4), one at a time, in
 // order: take over the addons already on a client that manages none; record Lua errors
 // on a client without BugGrabber, when a build is known for it (the `errors` read's own
@@ -2619,7 +2625,7 @@ function takeOverTarget(targets, filter, skip) {
 // first and none of these shows. `input` is `{summary, targets, errors (reduceErrors),
 // dismissed ({kind: [client ids]}, "Not now" for the shell's lifetime), keyHint,
 // openedByMouse, pluginId}`. A card is `{kind, target, title, sentence, line, action,
-// buttons}`; null when none is due.
+// buttons: [{name, text, tooltip}]}`; null when none is due.
 function onboardingCard(input) {
   var i = input && typeof input === "object" ? input : {}
   if (!i.summary) return null
@@ -2627,13 +2633,22 @@ function onboardingCard(input) {
   if (live.length === 0) return null
   var dismissed = i.dismissed && typeof i.dismissed === "object" ? i.dismissed : {}
   var skipped = function(kind, id) { return Array.isArray(dismissed[kind]) && dismissed[kind].indexOf(id) !== -1 }
-  var notNow = { "name": "not_now", "text": copy("onboard.not_now") }
+  // A button with the key that presses it (omad-0f54m): Enter the first, n Not now.
+  var button = function(name, text) {
+    return { "name": name, "text": text, "tooltip": withKey(text, name === "not_now" ? "not_now" : "onboard", "onboarding") }
+  }
+  var notNow = button("not_now", copy("onboard.not_now"))
   var name = function(t) { return t.displayName || t.id }
   var t = takeOverTarget(live, "", function(x) { return skipped("adopt", x.id) })
   if (t) {
+    // What the take-over adopts, then the folders it leaves, in the plan sheet's words.
+    var count = takeOverCount(t)
+    var others = num(t.unmanaged) - num(t.adoptable)
+    var sentence = copy(count.addons ? "onboard.adopt.sentence" : "onboard.adopt.sentence.folders", { "n": count.n })
+    if (others > 0) sentence += " " + copy("onboard.adopt.others", { "n": others })
     return { "kind": "adopt", "target": t.id, "title": copy("onboard.adopt.title", { "client": name(t) }),
-      "sentence": copy("onboard.adopt.sentence", { "n": num(t.unmanaged) }), "line": "", "action": null,
-      "buttons": [{ "name": "take_over", "text": copy("installed.take_over") }, notNow] }
+      "sentence": sentence, "line": "", "action": null,
+      "buttons": [button("take_over", copy("installed.take_over")), notNow] }
   }
   var read = i.errors && Array.isArray(i.errors.targets) ? i.errors.targets : []
   for (var b = 0; b < live.length; b++) {
@@ -2643,12 +2658,12 @@ function onboardingCard(input) {
     if (!e || !e.install || !e.install.runnable) continue
     return { "kind": "buggrabber", "target": c.id, "title": copy("onboard.buggrabber.title", { "client": name(c) }),
       "sentence": copy("onboard.buggrabber.sentence"), "line": "", "action": e.install,
-      "buttons": [{ "name": "install", "text": copy("errors.capture.install") }, notNow] }
+      "buttons": [button("install", copy("errors.capture.install")), notNow] }
   }
   if (i.keyHint === true && i.openedByMouse === true && !skipped("keyhint", "")) {
     return { "kind": "keyhint", "target": "", "title": copy("onboard.keyhint.title"), "sentence": copy("onboard.keyhint.sentence"),
       "line": keyHintLine(i.pluginId), "action": null,
-      "buttons": [{ "name": "copy", "text": copy("onboard.keyhint.copy") }, { "name": "not_now", "text": copy("onboard.keyhint.done") }] }
+      "buttons": [button("copy", copy("onboard.keyhint.copy")), button("not_now", copy("onboard.keyhint.done"))] }
   }
   return null
 }
@@ -3838,7 +3853,9 @@ var SOURCE_TROUBLE = ["network", "http_status", "rate_limited", "offline", "stal
 // A state's glyph (design doc §5.4): loading spins, a failure alerts, an empty view shows
 // its own (all good is a check), and so does one client's empty view while another
 // client has rows (`filteredEmpty`): its sentence is the same good news, naming the
-// client (omad-prpj).
+// client (omad-prpj). An Updates view with nothing managed in scope is no good news:
+// it says what the Addons view says empty, under the Addons view's glyph
+// (omad-8c50i.7).
 var STATE_GLYPHS = { "firstLoad": 0xF04E6, "failed": 0xF0028 }
 var EMPTY_GLYPHS = { "updates": 0xF05E0, "installed": 0xF0431, "search": 0xF0349, "errors": 0xF05E0, "issues": 0xF05E0, "backups": 0xF003C,
   "history": 0xF02DA }
@@ -4093,6 +4110,7 @@ function viewState(view, input) {
       if (adopt) set("empty", copy("state.empty.updates.adopt", { "client": adopt.displayName || adopt.id }), stateAction("take_over"))
       else set(filtered ? "filteredEmpty" : "empty", copy(filter ? "state.empty.updates.none.client" : "state.empty.updates.none",
         { "client": client }), stateAction("search"))
+      out.glyph = EMPTY_GLYPHS.installed
     }
     else if (!oldestCheck(targets, filter)) set("empty", copy("state.empty.updates.unchecked"), stateAction("check"))
     else set(filtered ? "filteredEmpty" : "empty", copy(filter ? "state.empty.updates.client" : "state.empty.updates",
@@ -4410,8 +4428,11 @@ function suggestionText(action, parts, targets) {
     return copy(target ? "issues.suggest.update" : "issues.suggest.update.clients", slots)
   }
   if (action === "adopt") {
-    slots.n = target ? target.adoptable : 0
-    return copy(slots.n > 0 ? "issues.suggest.adopt" : "issues.suggest.adopt.unknown", slots)
+    // The first run's card's count and unit (omad-8c50i.8).
+    var count = takeOverCount(target)
+    slots.n = count.n
+    if (slots.n === 0) return copy("issues.suggest.adopt.unknown", slots)
+    return copy(count.addons ? "issues.suggest.adopt" : "issues.suggest.adopt.folders", slots)
   }
   return COPY.hasOwnProperty("issues.suggest." + action) ? copy("issues.suggest." + action, slots) : copy("issues.suggest.other")
 }
@@ -6111,6 +6132,7 @@ if (typeof module !== "undefined") {
     onboardingCard: onboardingCard,
     managesNone: managesNone,
     takeOverTarget: takeOverTarget,
+    takeOverCount: takeOverCount,
     needsCaptureRead: needsCaptureRead,
     PATH_MAX_BYTES: PATH_MAX_BYTES,
     badgeText: badgeText,
@@ -6118,7 +6140,6 @@ if (typeof module !== "undefined") {
     reduceSearch: reduceSearch,
     reduceErrors: reduceErrors,
     reduceBackups: reduceBackups,
-    ageText: ageText,
     progressLine: progressLine,
     ACTIVITY_STALL_MS: ACTIVITY_STALL_MS,
     ACTIVITY_ELAPSED_MS: ACTIVITY_ELAPSED_MS,
@@ -6157,6 +6178,7 @@ if (typeof module !== "undefined") {
     keyScopes: keyScopes,
     keyRow: keyRow,
     panelKey: panelKey,
+    onboardingKey: onboardingKey,
     dialogKey: dialogKey,
     helpKey: helpKey,
     keyHint: keyHint,
@@ -6266,8 +6288,10 @@ if (typeof module !== "undefined") {
     bytesText: bytesText,
     backupKindText: backupKindText,
     backupProof: backupProof,
+    autoState: autoState,
     autoSentence: autoSentence,
     backupRow: backupRow,
+    backupView: backupView,
     backupSections: backupSections,
     backupRequest: backupRequest,
     pruneRequest: pruneRequest,
