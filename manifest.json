@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "a44.omaddons",
   "name": "omaddons",
-  "version": "0.3.0-rc.1",
+  "version": "0.3.0-rc.2",
   "author": "A44 Labs",
   "license": "MIT",
   "description": "World of Warcraft addons on every client: updates, Lua errors and WTF backups, from the omaddons CLI.",
@@ -11,8 +11,8 @@
     "bar-widget"
   ],
   "entryPoints": {
-    "service": "w-5b428b8274338375/Service.qml",
-    "barWidget": "w-5b428b8274338375/BarWidget.qml"
+    "service": "w-1f71eb0e02a961a0/Service.qml",
+    "barWidget": "w-1f71eb0e02a961a0/BarWidget.qml"
   },
   "barWidget": {
     "displayName": "omaddons",
