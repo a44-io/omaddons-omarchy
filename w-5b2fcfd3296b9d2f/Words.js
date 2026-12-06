@@ -16,6 +16,8 @@
 // sheet's words start the table; the other views move theirs here as they are rebuilt.
 var COPY = {
   "sheet.cancel": "Cancel",
+  // A sheet's confirm button when its caller names none.
+  "sheet.confirm.default": "Confirm",
   "sheet.date.unknown": "an earlier time",
   "sheet.title.generic": "Go ahead with this change?",
   "sheet.confirm.generic": "Continue",
@@ -109,6 +111,13 @@ var COPY = {
   "sheet.change.undo": "undo",
   "sheet.change.restore": "restore",
   "sheet.change.repair": "repair",
+  // The other undoable kinds (omad-8c50i.22): a take-over, a pasted addon list applied
+  // (`sync`), pins and skipped releases. Shared.changeWord reads these for the undo
+  // sheet, History's "Undid the …" and the Undo button.
+  "sheet.change.adopt": "take-over",
+  "sheet.change.sync": "addon list",
+  "sheet.change.pin": "pin",
+  "sheet.change.skip": "skip",
   "sheet.change.other": "change",
   "sheet.item.undo.restored": "{folder} back as it was",
   "sheet.item.undo.removed": "{folder} removed",
@@ -142,10 +151,17 @@ var COPY = {
 
   // The Backups view (1n2p.29, design doc §2.3, §6.3, §7).
   // Sentences, never "Label: value" (omad-8c50i.12: colons read as machine-written). The
-  // view says once what every client in scope shares, so "on" comes with what a backup
-  // is; the free space shows only where it is the reason.
+  // view says once what every client in scope shares, and in every state what a backup
+  // saves (omad-8c50i.40: a client's whole WTF/, never its addon settings alone); the free
+  // space shows only where it is the reason.
   "backups.auto.on": "Automatic backups are on.",
-  "backups.auto.on.what": "omaddons saves each client's addon settings before the day's first change and after you play.",
+  "backups.auto.on.what": "Before the day's first change and after you play, omaddons saves your game options, keybindings, macros, chat and every addon's settings.",
+  "backups.what": "A backup saves your game options, keybindings, macros, chat and every addon's settings.",
+  // A client never started has no settings folder, so nothing to back up: no Back up,
+  // and `b` says so (omad-8c50i.40).
+  "backups.nothing_yet": "Nothing to back up yet. {client} makes its settings the first time it starts.",
+  "backups.nothing_now": "Nothing to back up now. {client} makes its settings again when it starts.",
+  "backups.nothing_anywhere": "No client has settings to back up yet.",
   "backups.auto.off": "Automatic backups are off.",
   "backups.auto.space_low": "Automatic backups are paused because only {free} is free.",
   "backups.auto.space_low.unknown": "Automatic backups are paused because the drive is low on space.",
@@ -183,6 +199,11 @@ var COPY = {
   // The settings sheet (1n2p.31, design doc §2.7).
   "settings.title": "Settings",
   "settings.keys": "j/k to move · Enter or l to change, h back · Esc to close",
+  // A typed row's box, in the row it edits (omad-8c50i.41): the foot line while it is
+  // open, and the button beside it that does what Enter does.
+  "settings.edit.keys": "Enter to save · Esc keeps the one before",
+  "settings.edit.save": "Save",
+  "settings.edit.save.named": "Save {label}",
   "settings.section.panel": "Panel",
   "settings.panel.panelWidth": "Width",
   "settings.panel.panelWidth.about": "How wide the panel opens, from 400 to 800 px. z fills the screen.",
@@ -225,7 +246,8 @@ var COPY = {
   "settings.clients.default_mark": "default",
   "settings.clients.name.about": "Enter renames it: the panel and status show this name, and empty brings back the built-in one. Its id stays {id}.",
   "settings.clients.name.label": "Rename {client}",
-  "settings.clients.name.edit": "Type its name, then Enter. Empty brings back the built-in name; Esc keeps this one.",
+  "settings.clients.name.edit": "Type its name, then Enter. Empty brings back the built-in name, and Esc keeps this one.",
+  "settings.clients.name.placeholder": "the built-in name",
   "settings.clients.name.invalid": "One line, at most 200 characters.",
   "settings.clients.family": "{owner} game",
   "settings.clients.family.about": "omaddons can't read this client's version. Its game decides which addon builds it takes.",
@@ -269,6 +291,7 @@ var COPY = {
   "settings.section.other": "Everything else",
   "settings.other.config": "Open config.toml",
   "settings.other.config.about": "Every other setting is in {path}, opened in your editor.",
+  "settings.other.config_failed": "Couldn't open config.toml (omarchy-launch-editor is missing)",
   "settings.family.mainline": "Retail",
   "settings.family.vanilla": "Classic Era",
   "settings.family.tbc": "Burning Crusade Classic",
@@ -390,7 +413,7 @@ var COPY = {
     "other": "Also undoes every play session since the restore: {n} files the game changed (undo data keeps them)."
   },
   "sheet.effect.changed_since.uncounted": "Also undoes every play session since the restore (the files it changed can't be counted).",
-  "sheet.effect.restore_scope": "Also restores keybindings, macros, chat and every other addon's settings.",
+  "sheet.effect.restore_scope": "Also restores your game options, keybindings, macros, chat and every other addon's settings.",
   "sheet.effect.kept_backup": "Your current settings are kept as a backup first.",
   "sheet.effect.before_restore_skipped": "Today's settings won't be backed up first (this drive can't share files); undo still brings them back.",
   "sheet.effect.verified": "Checked against the backup's checksums.",
@@ -403,6 +426,94 @@ var COPY = {
   "sheet.item.prune_snapshots": "Delete {snapshots} on {client}",
   "sheet.effect.prune_final": "Those changes can no longer be undone; omaddons would delete these snapshots after its next change anyway.",
   "result.snapshots_pruned": "Deleted {snapshots} on {client}",
+  // The Undo button's label and its run's (Model.lastChangeOf, omad-8c50i.22): the kind in
+  // the undo sheet's words (sheet.change.*), clients by player name. An undo's undo is a
+  // redo; its record doesn't say what it undid.
+  "undo.label": "Undo {change} on {clients}",
+  "undo.label.nowhere": "Undo {change}",
+  "redo.label": "Redo on {clients}",
+  "redo.label.nowhere": "Redo",
+  // With no last change, or one the panel doesn't run (View.undoAction): the command is
+  // for a terminal, never this text.
+  "undo.last": "Undo last",
+  "undo.why.nothing": "Nothing to undo",
+  "undo.why.refused": "The panel doesn't run this undo",
+  // Result lines (Model.commandResultLine, backupResultLine; omad-8c50i.22).
+  "result.undo": "Undid the {change} on {clients}",
+  "result.undo.nowhere": "Undid the {change}",
+  "result.undo.last_change": "last change",
+  "result.undo.none": "Undid nothing",
+  "result.undo.not_on": "not on {clients}: {why}",
+  "result.undo.not_on.bare": "not on {clients}",
+  "result.undo.repair": { "one": "Undid the repair on {clients} (1 change)", "other": "Undid the repair on {clients} ({n} changes)" },
+  "result.undo.repair.nowhere": { "one": "Undid the repair (1 change)", "other": "Undid the repair ({n} changes)" },
+  "result.redo.repair": { "one": "Redid the repair on {clients} (1 change)", "other": "Redid the repair on {clients} ({n} changes)" },
+  "result.redo.repair.nowhere": { "one": "Redid the repair (1 change)", "other": "Redid the repair ({n} changes)" },
+  "result.dismiss": { "one": "Marked 1 Lua error as seen on {clients}", "other": "Marked {n} Lua errors as seen on {clients}" },
+  "result.dismiss.none": "No new Lua errors to mark as seen",
+  "result.restore.whole": "Restored {owner} game settings",
+  "result.restore.whole.nowhere": "Restored the game settings",
+  "result.restore.addons": "Restored {owners} settings on {client}",
+  "result.restore.addons.nowhere": "Restored {owners} settings",
+  "result.backup": "Backed up {clients}",
+  "result.backup.none_made": "No backup was made",
+  "result.backup.not_needed": "No backup was needed",
+  "result.backup.failed": "{clients} failed: {why}",
+  // A change's result line (Model.resultLine, omad-8c50i.24): `verb` is RESULT_VERBS',
+  // `addons` and `clients` counted ("3 addons").
+  "result.done": "Done",
+  "result.up_to_date": "Everything was up to date",
+  "result.changed": "{verb} {addons}",
+  "result.changed.clients": "{verb} {addons} on {clients}",
+  "result.changed.failed": "{verb} {n} of {total}; {failure}",
+  "result.item_failed": "{addon} failed: {why}",
+  "result.backups_pruned": { "one": "Deleted 1 backup", "other": "Deleted {n} backups" },
+  "result.and_more": "{text} (and {n} more)",
+  // A repair's result line (doctorResultLine) and each change it makes or undoes
+  // (repairActionLine).
+  "repair.refused": "The repair was refused",
+  "repair.failed": "The repair failed and was rolled back; nothing changed",
+  "repair.remains": { "one": "1 finding remains", "other": "{n} findings remain" },
+  "repair.partly": "Partly repaired ({changes}); {remains}",
+  "repair.done": "Repaired: {action}",
+  "repair.none": "Nothing was repaired",
+  "repair.none.remains": "Nothing was repaired; {remains} (see Issues)",
+  "repair.action.chmod": "chmod {mode} {path}",
+  "repair.action.chmod.was": "chmod {mode} {path} (was {was})",
+  "repair.action.readable_again": "{action} (readable by other users again)",
+  "repair.action.rewrite": "Rewrite {path} (the old file is kept for undo)",
+  "repair.action.rewrite.size": "Rewrite {path} ({size}; the old file is kept for undo)",
+  "repair.action.create": "Create {path}",
+  "repair.action.create.size": "Create {path} ({size})",
+  "repair.action.reactivate": "Reactivate the interrupted change's journal ({path}); the next change finishes it",
+  "repair.action.move": "Move {path} to {to}",
+  // What differs between what the view showed and the plan (changeLines, changeHeading):
+  // `addon` is its name, with its version where the line says one.
+  "change.heading": "Changed since you looked",
+  "change.heading.some": "Changed since you looked: {changes}",
+  "change.heading.more": "Changed since you looked: {changes}; and {n} more",
+  "change.an_addon": "an addon",
+  "change.gone": "{addon} is no longer part of it",
+  "change.gone.on": "{addon} on {client} is no longer part of it",
+  "change.newest": "{addon} {version} is now the newest",
+  "change.release": "{addon} is another release now",
+  "change.asset": "{addon} comes in another file now ({asset})",
+  "change.source": "{addon} comes from {source} now",
+  "change.channel": "{addon} follows {channel} now",
+  "change.at": "{addon} is at {version} now",
+  "change.at.on": "{addon} on {client} is at {version} now",
+  "change.unshown": "the view did not show {addon}'s {fields}",
+  "change.unsaid": "omaddons did not say {addon}'s {fields}",
+  "change.also": "Also: {item} (not in the view)",
+  // One plan item as a line (planItemLine): "Update Foo v1 → v2 on retail", each part
+  // left out when missing.
+  "plan.item.update": "Update",
+  "plan.item.install": "Install",
+  "plan.item.remove": "Remove",
+  "plan.item.reinstall": "Reinstall",
+  "plan.item.change": "Change",
+  "plan.item.on": "on {client}",
+  "plan.item.from": "from {client}",
   "sheet.effect.keeps_copy": "Keeps a copy of {size} first, for undo.",
   "sheet.effect.undo_last": "Undo last reverts it.",
 
@@ -422,7 +533,25 @@ var COPY = {
   // No client in scope manages an addon (omad-8c50i.4): nothing to check yet.
   "state.empty.updates.none": "No addons yet. Find some in Search.",
   "state.empty.updates.none.client": "No addons on {client} yet. Find some in Search.",
-  "state.empty.updates.adopt": "No addons managed yet. Take over the ones already on {client}, or find more in Search.",
+  // Nothing managed in scope, and addons already there to take over (omad-8c50i.39): over
+  // several clients, how many on how many of them; over one, that client. Each in folders
+  // from a binary that counts folders only.
+  "state.empty.take_over.clients": {
+    "one": "No addons managed yet. omaddons can manage the 1 addon already on {m} of your clients safely as it is and nothing will be reinstalled or moved in the process.",
+    "other": "No addons managed yet. omaddons can manage the {n} addons already on {m} of your clients safely as they are and nothing will be reinstalled or moved in the process."
+  },
+  "state.empty.take_over.clients.folders": {
+    "one": "No addons managed yet. omaddons can manage the 1 folder already on {m} of your clients safely as it is and nothing will be reinstalled or moved in the process.",
+    "other": "No addons managed yet. omaddons can manage the {n} folders already on {m} of your clients safely as they are and nothing will be reinstalled or moved in the process."
+  },
+  "state.empty.take_over.client": {
+    "one": "No addons managed on {client} yet. omaddons can manage the addon already there safely as it is and nothing will be reinstalled or moved in the process.",
+    "other": "No addons managed on {client} yet. omaddons can manage the {n} addons already there safely as they are and nothing will be reinstalled or moved in the process."
+  },
+  "state.empty.take_over.client.folders": {
+    "one": "No addons managed on {client} yet. omaddons can manage the folder already there safely as it is and nothing will be reinstalled or moved in the process.",
+    "other": "No addons managed on {client} yet. omaddons can manage the {n} folders already there safely as they are and nothing will be reinstalled or moved in the process."
+  },
   "state.empty.installed": "No addons yet. Find some in Search.",
   "state.empty.installed.client": "No addons on {client} yet. Find some in Search.",
   "state.empty.search": "Type a name, or paste a link from GitHub, WoWInterface, Tukui or WowAce.",
@@ -516,6 +645,22 @@ var COPY = {
 
   "time.just_now": "just now",
   "time.minutes": "{n} min ago",
+  // How long ago, past an hour (Shared.sinceText).
+  "time.hours_ago": { "one": "1 hour ago", "other": "{n} hours ago" },
+  "time.days_ago": { "one": "1 day ago", "other": "{n} days ago" },
+  // A list's last two joined (Shared.joinNames), and a list cut short.
+  "list.and": "{names} and {last}",
+  "list.and_more": "{items} and {n} more",
+  "list.more": "(and {n} more)",
+  // Counts and sizes as the panel shows them (View.popularityText, View.bytesText):
+  // decimal units, as the desktop's file manager shows them.
+  "number.thousands": "{n}k",
+  "number.millions": "{n}M",
+  "size.b": "{n} B",
+  "size.kb": "{n} kB",
+  "size.mb": "{n} MB",
+  "size.gb": "{n} GB",
+  "size.tb": "{n} TB",
   "time.hours": "{n} h ago",
   "time.yesterday": "yesterday {time}",
   "time.weekday": "{day} {time}",
@@ -553,11 +698,13 @@ var COPY = {
   "state.action.retry": "Try again",
   "state.action.check": "Check for updates",
   "state.action.search": "Search",
-  "state.action.take_over": "Take over",
+  "state.action.see_take_over": "See what can be taken over",
+  "state.action.not_now": "Not now",
   "state.action.backup": "Back up now",
   "state.action.read_errors": "Read again",
   "state.action.refresh_backups": "Refresh",
-  "state.refreshing": "Updating…",
+  // Never "Updating…", a pending update's own verb (omad-8c50i.33).
+  "state.refreshing": "Refreshing…",
   "state.refreshing.search": "Searching…",
   "state.loading.errors": "Reading the Lua errors…",
   "state.failed.errors": "Couldn't read the Lua errors.",
@@ -595,7 +742,6 @@ var COPY = {
   "installed.sort.name": "Sorted by name",
   "installed.sort.recent": "Sorted by recently updated",
   "installed.sort.source": "Sorted by source",
-  "installed.take_over": "Take over",
   "installed.take_over.label": "Take over the addons on {client}",
   // Sharing an addon set (1n2p.37): the Addons view's share line, the copy's and the
   // paste's labels and what each says, and the sheet of a pasted list.
@@ -727,6 +873,11 @@ var COPY = {
 
   // The panel's hero, the same on every screen (omad-224l).
   "panel.title": "omaddons",
+  // The scope's name, which its dropdown does not show (a screen reader says it).
+  "panel.scope.label": "Client",
+  // The key reference's title: where its keys apply.
+  "keys.title": "Keys · {where}",
+  "keys.where.card": "Problem card",
 
   // The clients (design doc §2.1, §2.2): the scope's words, and a group's header.
   "client.all": "All clients",
@@ -738,7 +889,6 @@ var COPY = {
   // The bar button's tooltip (1n2p.16, design doc §2.5, §6.4).
   "bar.starting": "Asking omaddons…",
   "bar.missing": "Can't find omaddons",
-  "bar.incompatible": "The panel is from another omaddons version",
   "bar.failed": "omaddons ran into a problem",
   "bar.unreachable": "omaddons didn't answer",
   "bar.stale": "Last heard from omaddons {age}",
@@ -806,9 +956,25 @@ var COPY = {
   "card.action.retry": "Retry",
   "card.action.copy_command": "Copy command",
   "card.action.copy_details": "Copy details",
+  // A failure card's disclosure of the CLI's own message (omad-8c50i.18).
+  "card.action.details": "Details",
+  "card.action.hide_details": "Hide details",
   // A failure's fix that searches for a name nothing is known for (omad-z5il).
   "card.action.search_for": "Search for it",
   "card.copied": "Copied",
+  // A failure's or a failed item's fix, named from its argv's command (Model.fixLabel,
+  // omad-8c50i.17): never the command line, which only Copy command copies. The rest of
+  // the table is the Issues view's own words (issues.fix.*).
+  "card.fix.install": "Install {name}",
+  "card.fix.install.from": "Install from {source}",
+  // A refused restore's choice that names a folder, after the card's "Restore ".
+  "card.choice.folder": "the {folder} folder",
+  "card.fix.search": "Search for {name}",
+  "card.fix.take_over": "Take over",
+  "card.fix.undo": "Undo",
+  "card.fix.explain": "Explain",
+  "card.fix.try": "Try the fix",
+  "card.fix.try_another": "Try another way",
 
   // A failure's details, for a bug report (Copy details).
   "details.what": "What: {what}",
@@ -838,28 +1004,14 @@ var COPY = {
   "failure.stuck": "omaddons stopped answering during {label}; the panel freed its worker and goes on",
   "failure.missing": "Can't find omaddons",
   "failure.other": "{label} didn't finish ({outcome})",
+  // A change or read that answered with a failure and no message of its own.
+  "failure.failed": "{label} didn't work",
 
   // The first run (1n2p.32, design doc §6.4).
   "welcome.title": "No World of Warcraft here yet",
   "welcome.sentence": "omaddons looked where Battle.net, Steam, Lutris, Heroic and Bottles keep their games, in ~/Games and in ~/.wine. Install the game with one of them and scan again, or add the folder where it is.",
   "welcome.rescan": "Scan again",
   "welcome.add": "Add a client folder",
-  "onboard.not_now": "Not now",
-  "onboard.adopt.title": "Take over the addons already on {client}?",
-  // What a take-over adopts, in addons (omad-8c50i.8), in the owner's words (omad-8c50i.13);
-  // in folders from a binary that does not count addons; then the folders it leaves.
-  "onboard.adopt.sentence": { "one": "1 addon there came by hand or from another addon manager. omaddons can manage it safely as it is and nothing will be reinstalled or moved in the process.",
-    "other": "{n} addons there came by hand or from another addon manager. omaddons can manage them safely as they are and nothing will be reinstalled or moved in the process." },
-  "onboard.adopt.sentence.folders": { "one": "1 folder there came by hand or from another addon manager. omaddons can manage it safely as it is and nothing will be reinstalled or moved in the process.",
-    "other": "{n} folders there came by hand or from another addon manager. omaddons can manage them safely as they are and nothing will be reinstalled or moved in the process." },
-  "onboard.adopt.others": { "one": "1 other folder there stays as it is, unmanaged.", "other": "{n} other folders there stay as they are, unmanaged." },
-  "onboard.buggrabber.title": "Record Lua errors on {client}?",
-  "onboard.buggrabber.sentence": "BugGrabber, one small addon, saves them as they happen, so omaddons can tell which addon throws them and whether an update may fix it.",
-  "onboard.keyhint.title": "Open this panel with a key",
-  "onboard.keyhint.sentence": "Add this line to ~/.config/hypr/bindings.lua (any free key will do), and the key opens and closes the panel:",
-  "onboard.keyhint.name": "WoW addons",
-  "onboard.keyhint.copy": "Copy the line",
-  "onboard.keyhint.done": "Got it",
   "addclient.title": "Add a client",
   "addclient.sentence": "The folder that holds the game: the one with Wow.exe (or WowClassic.exe) and its Interface folder, or the one above _retail_ and _classic_. Type it from / or ~/.",
   "addclient.placeholder": "~/Games/World of Warcraft",
@@ -924,6 +1076,13 @@ var COPY = {
   },
   "issues.suggest.adopt.unknown": "Addons on {client} were installed by hand or by another addon manager.",
   "issues.suggest.check_errors": "Lua errors changed since they were last read.",
+  // The keybinding tip, the one suggestion the panel makes itself (omad-8c50i.21): its
+  // line binds a key to the panel (`issues.keyhint.name` is the binding's label).
+  "issues.suggest.keyhint": "Open this panel with a key.",
+  "issues.suggest.keyhint.sentence": "Add this line to ~/.config/hypr/bindings.lua. Any free key will do, and it opens and closes the panel.",
+  "issues.keyhint.name": "WoW addons",
+  "issues.keyhint.copy": "Copy the line",
+  "issues.keyhint.not_now": "Not now",
   "issues.suggest.backup_create": "{client} has no recent backup of its settings.",
   "issues.suggest.refresh_backups": "{owner} backup details are out of date.",
   "issues.suggest.reinstall_widget": "The panel is out of date.",
@@ -1035,6 +1194,9 @@ var COPY = {
   "source.file": "a file",
 
   "search.box": "Search addons, or paste a link",
+  // A result's popularity (View.popularityText): `n` a count as number.* says it.
+  "search.popularity.downloads": "{n} downloads",
+  "search.popularity.stars": "{n} stars",
   "search.verdict.works": "Works on {client}",
   "search.verdict.likely": "Probably works on {client}",
   "search.verdict.unknown": "Not known yet for {client}",
@@ -1097,9 +1259,67 @@ var COPY = {
   "activity.search": "Searching",
   "activity.changelog": "Reading the release notes",
   "activity.addon_info": "Reading about the addon",
+  // A read's label (omad-8c50i.23): it heads the activity bar and fills "{label} didn't
+  // finish", so it is a running phrase naming what the player sees ("your addons", "Lua
+  // errors"), never a view's internal name, a ref or a client id.
+  "activity.read.status": "Refreshing",
+  "activity.read.scan": "Looking for clients",
+  "activity.read.errors": "Reading the Lua errors",
+  "activity.read.list": "Reading your addons",
+  "activity.read.errors_raw": "Reading the raw details",
+  "activity.read.explain": "Reading the explanation",
+  "activity.read.backups": "Reading backups",
+  "activity.read.backups_detail": "Reading {owner} backups",
+  "activity.read.history": "Reading history",
+  "activity.read.config": "Reading omaddons' settings",
+  "activity.read.catalog": "Reading the catalog",
+  "activity.read.addon_info": "Reading about {addon}",
+  "activity.read.releases": "Listing {owner} releases",
+  "activity.read.releases.any": "Listing the releases",
+  "activity.read.changelog": "Reading {owner} release notes",
+  // Mark as seen's label: no sheet asks about it, so it reads as it runs.
+  "activity.label.dismiss": "Marking {owner} Lua errors as seen",
+  // An install of a ref that names nothing a player knows (Model.installWords).
+  "activity.label.install_any": "Install the addon",
+  // A change's label, as the activity bar, the toast, Copy details and History's reason
+  // say it (omad-8c50i.24: never assembled from literals).
+  "activity.label.install": "Install {addon}",
+  "activity.label.update": "Update {addon}",
+  "activity.label.update_client": "Update {client}",
+  "activity.label.update_all": "Update all",
+  "activity.label.reinstall": "Reinstall {addon}",
+  "activity.label.remove": "Remove {addon}",
+  "activity.label.pin": "Pin {addon}",
+  "activity.label.unpin": "Unpin {addon}",
+  "activity.label.forget": "Forget {client}",
+  "activity.label.undo": "Undo",
+  "activity.label.repair": "Repair: {problem}",
+  "activity.label.checkpoint.start": "Settings checkpoint at widget start",
+  "activity.label.checkpoint.played": "Settings checkpoint after play",
+  // A change asked for with no label of its own.
+  "service.label.change": "This change",
+  // A run that failed where the CLI said nothing of its own: its label, then why.
+  "service.failed": "{label}: {why}",
+  "service.failed.on": "{label} on {client}: {why}",
+  "service.no_repair_report": "no repair report",
+  "service.no_answer": "omaddons didn't say what it would change",
+  "service.changed_meanwhile": "omaddons changed since this was asked; nothing ran",
+  // What the service says when it runs nothing (omad-8c50i.23).
+  "service.not_ready": "omaddons isn't ready yet",
+  "service.nothing_to_restore": "Nothing to restore",
+  "service.choose_two": "Choose two clients or more",
+  "service.nothing_to_confirm": "Nothing to confirm",
+  "service.nothing_to_retry": "Nothing to try again",
+  // A request the panel itself got wrong: never the player's doing; the detail goes to
+  // the shell's log.
+  "service.cant_run": "That didn't work: the panel asked for something it can't run",
   "activity.preview.match": "preparing",
   "activity.preview.confirm": "checking what it would do",
   "activity.preview.bind": "checking what it would repair",
+  // The activity's own line while that preview runs (Service.startAction).
+  "activity.preview.match.now": "Preparing…",
+  "activity.preview.confirm.now": "Checking what it would do…",
+  "activity.preview.bind.now": "Checking what it would repair…",
   "activity.change.one": "{verb} {addon} on {client}",
   "activity.change.client": "{verb} {n} addons on {client}",
   "activity.change.clients": "{verb} {n} addons on {m} clients",
@@ -1220,7 +1440,394 @@ var COPY = {
 // sentence, buttons}`, or "not met" for a code the widget can never meet. The views add
 // theirs as they are rebuilt; the words guard (tests/copy.test.js) lists the codes still
 // without words in its allowlist.
-var ERROR_WORDS = {}
+//
+// An error's function also takes `s`, the slots Model.errorWords reads from `details`
+// and the request it answered (omad-8c50i.18): `client` (the player name, §6.3), `addon`,
+// `source` (GitHub, WoWInterface…, never a URL) and `github` (whether it is GitHub),
+// `time` (a reset as "18:02"), `folder`, `owner`, `ownerClient`, `path` and `retryable`;
+// and (omad-8c50i.19) `whose` and `whoseClient` (the addon's and the client's
+// possessive), `git` (whether the ref is a git repository's), `sources` (the sources an
+// ambiguous name is on, joined), `host`,
+// `command` (the request's command: "undo", "backup"…) and `measured` and `limit` (a
+// byte limit's sizes). A slot can be empty, and the words never show it blank. Its buttons are the card's own
+// (`retry` runs the failed change again, `rescan` scans for clients, `settings` opens the
+// settings sheet); a fix with an argv stays the failure's fix button.
+var ERROR_WORDS = {
+  "game_running": function (details, s) {
+    var client = s.client || "the game"
+    var reason = details.reason
+    var title = reason === "loaded_toc" ? "Quit " + client + " first: " + (s.addon || "an addon it changes") + " is loaded"
+      : reason === "legacy_client" ? (s.client || "This client") + " takes no changes while it runs"
+      : reason === "policy_refuse" ? "Your settings allow no changes while " + client + " runs"
+      : reason === "saved_variables" ? "Quit " + client + " first: settings can't be written while it runs"
+      : "Quit " + client + " first"
+    return {
+      "title": title,
+      "sentence": details.running === "unknown" ? "omaddons can't tell whether " + client + " is running, so it waits." : "",
+      "buttons": []
+    }
+  },
+  // The widget never tries a change again by itself, so the words promise no retry.
+  "locked": function (details, s) {
+    return { "title": "omaddons is busy", "sentence": "Another change is running. Try again in a moment.",
+      "buttons": [{ "name": "retry", "text": "Try again" }] }
+  },
+  "network": function (details, s) {
+    return { "title": s.source ? "Couldn't reach " + s.source : "Couldn't connect", "sentence": "Check the connection.",
+      "buttons": s.retryable ? [{ "name": "retry", "text": "Try again" }] : [] }
+  },
+  "rate_limited": function (details, s) {
+    var github = s.github || !s.source
+    return {
+      "title": (s.source || "A source") + " asked to wait",
+      "sentence": (s.time ? "Try again after " + s.time + "." : "Try again later.") + (github ? " A GitHub token raises GitHub's limit." : ""),
+      "buttons": github ? [{ "name": "settings", "text": "Add a GitHub token…" }] : []
+    }
+  },
+  "plan_stale": function (details, s) {
+    var changed = Array.isArray(details.changed) ? details.changed : []
+    var reasons = {
+      "already_applied": "It already ran.",
+      "expired": "That preview is more than a day old.",
+      "binary_changed": "omaddons was updated since.",
+      "input_missing": "The file it installs from is gone."
+    }
+    var sentence = reasons.hasOwnProperty(details.reason) ? reasons[details.reason]
+      : changed.indexOf("targets") !== -1 ? (s.client ? "Another change landed on " + s.client + "." : "Another change landed in the meantime.")
+      : changed.indexOf("selection") !== -1 ? "A newer version came out, or the change is different now."
+      : changed.indexOf("observed") !== -1 ? "Files it would change were changed since."
+      : "It is different now."
+    return { "title": "Changed since you looked", "sentence": sentence, "buttons": [] }
+  },
+  "no_compatible_release": function (details, s) {
+    var tried = Array.isArray(details.tried) && details.tried.length && details.tried[0] ? details.tried[0].code : ""
+    var why = {
+      "wrong_flavor": "Its newest version is built for other versions of the game.",
+      "older_than_installed": "Its newest version is older than the one installed.",
+      "packaging_unsupported": "Its download is packaged in a way omaddons can't install."
+    }
+    return {
+      "title": (s.addon || "This addon") + " has no version for " + (s.client || "this client"),
+      "sentence": why.hasOwnProperty(tried) ? why[tried] : "",
+      "buttons": []
+    }
+  },
+  "ownership_conflict": function (details, s) {
+    return {
+      "title": (s.folder || "A folder") + " belongs to " + (s.owner || "another addon"),
+      "sentence": details.reason === "owned_on_shared_target"
+        ? (s.ownerClient || "Another client") + " manages it in the AddOns folder the two share." : "",
+      "buttons": []
+    }
+  },
+  "unmanaged_folder": function (details, s) {
+    var folder = s.folder || "A folder"
+    return {
+      "title": folder + " is already there",
+      "sentence": details["class"] === "linked"
+        ? folder + " is a link to another folder (a development copy?). Remove or rename it yourself."
+        : "Installed by hand or by another addon manager.",
+      "buttons": []
+    }
+  },
+  // A client id the panel read and no longer finds; or, adding a client by its folder,
+  // a folder with no client in it.
+  "target_not_found": function (details, s) {
+    if (typeof details.path === "string" && details.path !== "") {
+      return { "title": "No game client in that folder",
+        "sentence": "Choose the folder the game is installed in: the one with Wow.exe and Interface beside it, or the Battle.net folder.",
+        "buttons": [] }
+    }
+    return {
+      "title": (s.client || "That client") + " isn't on this computer any more",
+      "sentence": "Its folder is gone, or the game was uninstalled.",
+      "buttons": [{ "name": "rescan", "text": "Rescan clients" }]
+    }
+  },
+  "offline": function (details, s) {
+    return { "title": "omaddons is set to stay offline", "sentence": "Nothing was downloaded.", "buttons": [] }
+  },
+  "io": function (details, s) {
+    return { "title": "Couldn't read or write a file", "sentence": s.path,
+      "buttons": s.retryable ? [{ "name": "retry", "text": "Try again" }] : [] }
+  },
+  // omad-8c50i.19: the other codes, from §6.5.2. A fix the CLI offers as an argv stays
+  // the failure's fix button (Model.fixButtons), named for what it does.
+  //
+  // The panel checks what it sends, so a refusal of its command line is the panel's own
+  // bug (a settings value it let through, a flag this omaddons lacks).
+  "usage": function (details, s) {
+    return { "title": "The panel asked for something omaddons doesn't accept", "sentence": "That's a bug in the panel.", "buttons": [] }
+  },
+  "ref_invalid": function (details, s) {
+    return { "title": "That link can't be used",
+      "sentence": s.host ? "omaddons doesn't download from " + s.host + ". Download the file in your browser instead."
+        : "Use an https link to GitHub, WoWInterface, Tukui or WowAce.",
+      "buttons": [] }
+  },
+  // A pasted addon list (the Paste list sheet); `edited` and `empty` are `export`'s and
+  // the panel never sends an empty list, so they say no more than the title.
+  "desired_state_invalid": function (details, s) {
+    var line = typeof details.line === "number" ? "Line " + details.line : ""
+    var why = {
+      "unknown_family": " names a game omaddons doesn't know.",
+      "unknown_target_section": " names a client omaddons doesn't know.",
+      "bad_value": " has a value omaddons can't use.",
+      "duplicate": typeof details.other_line === "number" ? " repeats line " + details.other_line + "." : " repeats an earlier line."
+    }
+    return {
+      "title": "That addon list can't be read",
+      "sentence": details.reason === "newer_schema" ? "It was written by a newer omaddons."
+        : line && why.hasOwnProperty(details.reason) ? line + why[details.reason] : "",
+      "buttons": []
+    }
+  },
+  // Adding a client by a folder that holds several; the panel names clients by id, so
+  // a selector of its own never matches two.
+  "target_ambiguous": function (details, s) {
+    var n = Array.isArray(details.candidates) ? details.candidates.length : 0
+    return { "title": "Which client?",
+      "sentence": n > 1 ? (details.folder ? "That folder holds " : "That fits ") + n + " clients." : "",
+      "buttons": [] }
+  },
+  // A restore's folder another addon owns now (the restore chooser), or a name more
+  // than one source has.
+  "ref_ambiguous": function (details, s) {
+    var owners = Array.isArray(details.current_owners) ? details.current_owners : []
+    var moved = owners.length && owners[0] && owners[0].folder && owners[0].owner
+      ? owners[0].folder + " belongs to " + owners[0].owner + " now." : ""
+    var name = s.addon || (typeof details.input === "string" ? details.input : "")
+    return {
+      "title": (name || "That name") + " could mean more than one addon",
+      "sentence": moved || (s.sources ? "It's on " + s.sources + "." : ""),
+      "buttons": []
+    }
+  },
+  // By what was not found: an undo snapshot retention pruned, a backup, an addon a
+  // backup does not hold, a change undo cannot find, or a name nothing knows.
+  "not_found": function (details, s) {
+    if (details.reason === "snapshot_pruned") {
+      return { "title": "This change is too old to undo", "sentence": "Its undo data was cleaned up.", "buttons": [] }
+    }
+    if (typeof details.backup === "string" && details.backup !== "") {
+      return { "title": "That backup is gone", "sentence": "", "buttons": [] }
+    }
+    if (s.command === "backup") {
+      return { "title": s.addon ? "That backup has no settings for " + s.addon : "That backup doesn't have that", "sentence": "", "buttons": [] }
+    }
+    if (s.command === "undo") {
+      return { "title": "That change can't be undone", "sentence": "", "buttons": [] }
+    }
+    var name = s.addon || (typeof details.name === "string" ? details.name : "")
+    return { "title": name ? "omaddons doesn't know " + name : "omaddons couldn't find that", "sentence": "", "buttons": [] }
+  },
+  "not_managed": function (details, s) {
+    var name = s.addon || s.folder
+    var where = s.client ? " on " + s.client : ""
+    var why = {
+      "unmanaged": "It was installed by hand or by another addon manager.",
+      "linked": "It's a link to another folder.",
+      "protected": "It belongs to the game."
+    }
+    return {
+      "title": name ? "omaddons doesn't manage " + name + where : "omaddons doesn't manage that" + where,
+      "sentence": why.hasOwnProperty(details["class"]) ? why[details["class"]] : "",
+      "buttons": []
+    }
+  },
+  "plan_not_found": function (details, s) {
+    return { "title": "That preview is gone", "sentence": "Previews last a day.", "buttons": [] }
+  },
+  "protected_folder": function (details, s) {
+    var folders = Array.isArray(details.folders) ? details.folders : []
+    var folder = typeof folders[0] === "string" ? folders[0] : folders[0] && folders[0].folder ? String(folders[0].folder) : ""
+    return { "title": (folder || "That folder") + " belongs to the game",
+      "sentence": "omaddons never changes Blizzard's own folders.", "buttons": [] }
+  },
+  "case_collision": function (details, s) {
+    var clash = Array.isArray(details.folders) && details.folders.length ? details.folders[0] : null
+    var folder = clash && clash.folder ? String(clash.folder) : ""
+    var existing = clash && clash.existing ? String(clash.existing) : ""
+    return {
+      "title": folder && existing ? folder + " clashes with " + existing : "Two folders' names clash",
+      "sentence": "The game sees them as one folder. Rename or remove one of them.",
+      "buttons": []
+    }
+  },
+  "wrong_flavor": function (details, s) {
+    return { "title": (s.addon || "This addon") + " isn't built for " + (s.client || "this client"),
+      "sentence": Array.isArray(details.unloaded_folders) && details.unloaded_folders.length ? "Its folders don't load on this game version." : "",
+      "buttons": [] }
+  },
+  "unsafe_archive": function (details, s) {
+    var why = {
+      "parent_dir": "tries to write outside its folder", "absolute_path": "tries to write outside its folder",
+      "drive_letter": "tries to write outside its folder", "symlink_escape": "tries to write outside its folder",
+      "symlink": "holds a link",
+      "ratio": "is far more compressed than a real addon", "size_overrun": "is larger than it says",
+      "special_file": "holds something that isn't a file", "special_mode": "holds something that isn't a file",
+      "unsupported_entry": "holds something that isn't a file",
+      "control_character": "has a file name omaddons can't use", "not_utf8": "has a file name omaddons can't use",
+      "bad_name": "has a file name omaddons can't use", "invalid_folder_name": "has a file name omaddons can't use",
+      "duplicate_entry": "holds the same name twice", "duplicate_name": "holds the same name twice",
+      "file_and_directory": "holds the same name twice", "case_collision": "holds the same name twice"
+    }
+    return {
+      "title": (s.whose ? s.whose + " download" : "The download") + " looks unsafe",
+      "sentence": why.hasOwnProperty(details.reason) ? "Nothing was installed: it " + why[details.reason] + "." : "Nothing was installed.",
+      "buttons": []
+    }
+  },
+  "archive_too_large": function (details, s) {
+    return {
+      "title": (s.whose ? s.whose + " download" : "The download") + " is too large",
+      "sentence": s.measured && s.limit ? s.measured + " is over the " + s.limit + " limit." : "It's over omaddons' safety limit.",
+      "buttons": []
+    }
+  },
+  "undo_conflict": function (details, s) {
+    var reasons = {
+      "history_unreadable": "A newer omaddons recorded later changes.",
+      "changed_since_repair": "Files this repair touched changed since.",
+      "changed_since_suspension": "Files it touched changed since it stopped."
+    }
+    var later = Array.isArray(details.conflicting) && details.conflicting.length
+    return {
+      "title": details.undone_by ? "This was already undone" : "This can't be undone yet",
+      "sentence": details.undone_by ? ""
+        : reasons.hasOwnProperty(details.reason) ? reasons[details.reason]
+        : later ? "A later change touched the same addons after it." : "",
+      "buttons": []
+    }
+  },
+  "host_blocked": function (details, s) {
+    return {
+      "title": s.host ? "omaddons doesn't download from " + s.host : "omaddons doesn't download from there",
+      "sentence": s.git && s.host
+        ? "Add " + s.host + " to the git hosts in omaddons' config to allow it."
+        : "Only GitHub, WoWInterface, Tukui and WowAce are allowed.",
+      "buttons": []
+    }
+  },
+  "scope_denied": function (details, s) {
+    var whose = s.whoseClient ? s.whoseClient + " " : "The client's "
+    var why = {
+      "marker_mismatch": whose + "folder changed during an interrupted change.",
+      "addons_symlinked": whose + "AddOns folder is a link to another folder.",
+      "wtf_symlinked": whose + "settings folder is a link to another folder.",
+      "symlink": "A folder on the way is a link to another folder."
+    }
+    return { "title": "omaddons refused to write there",
+      "sentence": why.hasOwnProperty(details.reason) ? why[details.reason] : "", "buttons": [] }
+  },
+  "state_too_new": function (details, s) {
+    return {
+      "title": s.client ? "A newer omaddons changed " + s.client : "A newer omaddons changed this",
+      "sentence": details.reason === "journal_too_new" ? "An unfinished change was started by a newer omaddons."
+        : "Update omaddons to keep managing it.",
+      "buttons": []
+    }
+  },
+  "filesystem_unsupported": function (details, s) {
+    var why = {
+      "wtf_is_mount_point": "Its settings folder is a separate drive. ",
+      "stage_cross_mount": "omaddons' folder is on another drive. ",
+      "no_rename_exchange": "This drive can't swap folders in one step. "
+    }
+    return {
+      "title": "Settings can't be restored safely on this drive",
+      "sentence": (why.hasOwnProperty(details.reason) ? why[details.reason] : "")
+        + "With the game closed, copy what you need from the backup's folder.",
+      "buttons": []
+    }
+  },
+  "download_failed": function (details, s) {
+    return { "title": s.addon ? "Couldn't fetch " + s.addon : "Couldn't fetch the addon",
+      "sentence": "The repository may be private, or the branch is gone.", "buttons": [] }
+  },
+  "http_status": function (details, s) {
+    var status = typeof details.status === "number" ? details.status : 0
+    var source = s.source ? s.source.charAt(0).toUpperCase() + s.source.slice(1) : "The server"
+    return {
+      "title": source + " answered with an error",
+      "sentence": status >= 500 ? "Its server had a problem. Try again later."
+        : status ? "It refused the request (" + status + ")." : "",
+      "buttons": s.retryable ? [{ "name": "retry", "text": "Try again" }] : []
+    }
+  },
+  // A download, a backup's file or a saved download (the download cache).
+  "hash_mismatch": function (details, s) {
+    if (typeof details.backup === "string" && details.backup !== "") {
+      return { "title": "That backup is damaged", "sentence": "It can't be restored.", "buttons": [] }
+    }
+    return {
+      "title": typeof details.blob === "string" && details.blob !== "" ? "A saved download is damaged"
+        : (s.whose ? s.whose + " download" : "The download") + " was damaged on the way",
+      "sentence": "",
+      "buttons": s.retryable ? [{ "name": "retry", "text": "Try again" }] : []
+    }
+  },
+  "bad_archive": function (details, s) {
+    return { "title": (s.whose ? s.whose + " download" : "The download") + " can't be opened",
+      "sentence": "It isn't a zip omaddons can read.", "buttons": [] }
+  },
+  // No source the panel names is a CurseForge or Wago ref, which this build lacks.
+  "source_disabled": function (details, s) {
+    if (s.git) return { "title": "Git addons can't be installed here", "sentence": "This needs git installed.", "buttons": [] }
+    return {
+      "title": s.source ? s.source.charAt(0).toUpperCase() + s.source.slice(1) + " is turned off" : "That source is turned off",
+      "sentence": s.source ? "" : "CurseForge and Wago addons aren't supported yet.",
+      "buttons": []
+    }
+  },
+  "auth_required": function (details, s) {
+    return { "title": "The GitHub token can't be used", "sentence": "Check it in Settings.",
+      "buttons": [{ "name": "settings", "text": "Open Settings" }] }
+  },
+  "auth_rejected": function (details, s) {
+    return { "title": "GitHub rejected the token", "sentence": "It may have expired.",
+      "buttons": [{ "name": "settings", "text": "Open Settings" }] }
+  },
+  "state_corrupt": function (details, s) {
+    var config = typeof details.toml_key === "string" || /config\.toml$/.test(s.path)
+    var unfinished = ["journal_unreadable", "snapshot_mismatch", "unattributed"].indexOf(details.reason) !== -1
+    return {
+      "title": "omaddons can't read one of its files",
+      "sentence": unfinished ? "An unfinished change can't be read."
+        : config && typeof details.line === "number" ? "Your config.toml has a mistake on line " + details.line + "."
+        : config ? "Your config.toml has a mistake." : "",
+      "buttons": []
+    }
+  },
+  "internal": function (details, s) {
+    return { "title": "omaddons hit a bug", "sentence": "Nothing more was changed.", "buttons": [] }
+  },
+  "online_required": function (details, s) {
+    return { "title": "This check needs the internet", "sentence": "", "buttons": [] }
+  },
+  // Every reason the contract lists; `client_running` names the client.
+  "doctor_refused": function (details, s) {
+    var reasons = {
+      "force_required": "This repair needs your go-ahead in a terminal",
+      "client_running": "Quit " + (s.client || "the game") + " first",
+      "filesystem_mismatch": "It would move files between drives",
+      "too_many_actions": "It would change too much at once",
+      "fixer_conflict": "Two repairs touch the same files",
+      "over_budget": "It would take longer than allowed",
+      "not_enabled": "This repair is off by default",
+      "edited_locally": "A file it would change was edited by hand"
+    }
+    return { "title": reasons.hasOwnProperty(details.reason) ? reasons[details.reason] : "omaddons refused this repair",
+      "sentence": "", "buttons": [] }
+  },
+  // Codes the panel never meets (design doc §6.5.2).
+  // `backup export` writes a file, and only a terminal runs it.
+  "file_exists": "not met",
+  // The panel never passes `--check` or `--strict`.
+  "check_failed": "not met",
+  // Reserved for CurseForge (M5).
+  "distribution_disabled": "not met"
+}
 var WARNING_WORDS = {
   // RG-31: a skipped version was passed over (an update the panel ran for one addon); the
   // CLI's fix offers that one version again.

@@ -124,6 +124,9 @@ Item {
   readonly property var targets: svc && Array.isArray(svc.targets) ? svc.targets : []
   readonly property var machineIssues: svc && Array.isArray(svc.machineIssues) ? svc.machineIssues : []
   readonly property var selectedTarget: Model.targetById(targets, filter)
+  // No client on this computer (omad-8c50i.15): the welcome card's state, where Check for
+  // updates is dimmed and `c`, `U` and `b` run nothing; the card's own buttons act.
+  readonly property bool noClient: Model.noClient(summary, targets, filter)
   readonly property var lastChange: svc ? svc.lastChange : null
   readonly property var undo: Model.undoAction(lastChange)
   // `o`: the scoped client's AddOns, or under All the cursored row's (design doc §2.2).
@@ -139,6 +142,15 @@ Item {
   // The last result shows until the next activity, for the service's hold (§2.1).
   readonly property bool resultFresh: !!lastResult && !activityShown && !!svc && svc.resultShown !== false
   readonly property var lastError: svc ? svc.lastError : null
+  // The failure in its code's words (omad-8c50i.18): a title and a sentence, and the CLI's
+  // message only under Details, closed until asked for. A code with no words (a newer
+  // CLI's) shows its message as it is.
+  readonly property bool errorWorded: !!lastError && typeof lastError.title === "string" && lastError.title !== ""
+  property bool errorDetailsOpen: false
+  onLastErrorChanged: errorDetailsOpen = false
+  // Its own buttons; Try again only when the failure kept a change to run again.
+  readonly property var errorButtons: errorWorded && Array.isArray(lastError.buttons)
+    ? lastError.buttons.filter(function(b) { return b.name !== "retry" || !!lastError.retry }) : []
   // What the corner toast shows (Model.toastView, omad-92d5): a passing note, else the
   // last result while it is held, never a failure the card already states.
   readonly property var toastView: Model.toastView(toastNote, lastResult, !!svc && svc.resultShown !== false,
@@ -154,19 +166,13 @@ Item {
   readonly property var cardActions: card ? card.actions : []
   // What a card's Copy said a moment ago ("Copied"), "" otherwise.
   property string cardNote: ""
+  // The same, for a partial result's Copy command (omad-8c50i.17).
+  property string resultNote: ""
   // An interrupted change `status` reports (Model.interruptedChange), on a live answer.
   readonly property var interrupted: svc && phase === "ok" && svc.interrupted ? svc.interrupted : null
-  // The first run's card above the views (Model.onboardingCard, 1n2p.32): one at a time,
-  // never beside an interrupted change or over a page.
-  readonly property var onboarding: !svc || phase !== "ok" || !!interrupted || !!topPage ? null : Model.onboardingCard({
-    "summary": svc.summary, "targets": targets, "errors": svc.errors || null,
-    "dismissed": svc.onboardingDismissed || {}, "keyHint": Model.boolSetting(svc.settings, "keyHint", true),
-    "openedByMouse": svc.openedByMouse === true, "pluginId": Model.PLUGIN_ID })
-  // What the onboarding card's Copy said a moment ago.
-  property string onboardingNote: ""
-
-  // A widget setting the panel changes (the keybinding tip seen): the bar copy saves it
-  // through Omarchy's shell, so the widget writes no file.
+  // A widget setting the panel changes (the keybinding tip copied or put away, a setting
+  // in the sheet): the bar copy saves it through Omarchy's shell, so the widget writes
+  // no file.
   signal settingRequested(string key, var value)
   // Where a key is looked up in KEYMAP: the card's rows, a page's, or the view's.
   readonly property string keyContext: cardMode ? "card" : (topPage ? "page" : view)
@@ -501,13 +507,6 @@ Item {
   // The key `name` (Model.keyName's) where the panel stands: its KEYMAP action run, its
   // note shown when it acts only in other views, or nothing.
   function act(name) {
-    // The first run's card, while it shows, before the view (omad-0f54m): Enter with no
-    // row highlighted presses its first button, as a click does; n its Not now.
-    var onCard = Model.onboardingKey(name, !!onboarding && !cardMode, cursorActive && rowCount > 0)
-    if (onCard !== "") {
-      keyNote = ""
-      return runOnboarding(onCard === "not_now" ? "not_now" : String(onboarding.buttons[0].name))
-    }
     var key = Model.panelKey(name, keyContext)
     keyNote = ""
     if (!key) return false
@@ -642,7 +641,7 @@ Item {
   }
 
   function updateAll() {
-    if (busy) return false
+    if (busy || noClient) return false
     var request = Model.updateRequest(filter, Model.updateRows(svc.lists, filter, targets), targets)
     return report(svc.run(request.template, request.slots, request.label, request.shown))
   }
@@ -650,6 +649,7 @@ Item {
   // A check the full network lane could not take says so, never only on the console
   // (UX-42).
   function checkNow() {
+    if (noClient) return false
     if (svc.check() === false) laneFull()
     return true
   }
@@ -674,8 +674,9 @@ Item {
 
   function openAddOns() {
     if (!openArgv) {
-      // Under All with no row under the cursor: say how to choose one, never guess.
-      if (!filter) keyNote = Model.copy("client.choose")
+      // Under All with no row under the cursor: say how to choose one, never guess. With
+      // no client on this computer there is none to choose (omad-8c50i.15).
+      if (!filter && !noClient) keyNote = Model.copy("client.choose")
       return false
     }
     Quickshell.execDetached(Model.addonsDirArgv(Model.openTarget(targets, filter, cursorRowTarget())))
@@ -694,9 +695,13 @@ Item {
     return report(svc.dismissErrors(Model.dismissPlan(svc.errors, filter)))
   }
 
-  // `b` (and the Backups view's button): the filtered client, or every client.
+  // `b` (and the Backups view's button): the filtered client, or every client. Where no
+  // client was ever started there is nothing to back up: it says so and runs nothing
+  // (Model.backupNothing, omad-8c50i.40).
   function backUp() {
-    if (busy || !svc) return false
+    if (busy || !svc || noClient) return false
+    var nothing = Model.backupNothing(filter, targets)
+    if (nothing !== "") return report(nothing)
     var request = Model.backupRequest(filter, targets)
     return report(svc.run(request.template, request.slots, request.label))
   }
@@ -733,6 +738,23 @@ Item {
     cardNoteTimer.restart()
   }
 
+  // Copy command under a failure card (`where` "card") or a partial result ("result"):
+  // the first fix's command line, as the CLI wrote it, and the flash of what happened
+  // beside the button (omad-8c50i.17).
+  function copyFixCommand(fixes, where) {
+    if (!svc || !Array.isArray(fixes) || fixes.length === 0) return false
+    var text = String(fixes[0].command || "")
+    if (text === "") return false
+    return svc.copyCommand(text, function(ok) {
+      if (where === "result") {
+        root.resultNote = Model.copyFlash(ok, Model.copy("card.copied"))
+        cardNoteTimer.restart()
+      } else {
+        root.cardCopied(ok)
+      }
+    })
+  }
+
   // A client's take-over (1n2p.32): the folders already there brought under management
   // as they are. `adopt --apply -t <client>` runs as its preview, and the plan sheet
   // lists what it would adopt before anything is recorded.
@@ -742,26 +764,48 @@ Item {
     return report(svc.run("adopt_target", { "target": target }, Model.copy("installed.take_over.label", { "client": client })))
   }
 
-  // The first run's card (1n2p.32): its one action, or Not now (for the shell's
-  // lifetime; the keybinding tip, once seen, turns its setting Off for good).
-  function runOnboarding(name) {
-    var card = onboarding
-    if (!svc || !card) return false
-    if (name === "take_over") return takeOver(card.target)
-    if (name === "install") return !!card.action && runCli(card.action, Model.copy("errors.capture.install"))
-    if (name === "copy") {
-      // A tip copied was seen: Off for good. One wl-copy did not take stays on the card
-      // to be read, with the words saying so.
-      return svc.copyCommand(card.line, function(ok) {
-        root.onboardingNote = Model.copyFlash(ok, Model.copy("card.copied"))
-        cardNoteTimer.restart()
-        if (ok) root.settingRequested("keyHint", "Off")
-      })
+  // See what can be taken over (omad-8c50i.39): the Issues view in the same scope, its
+  // cursor on the first take-over suggestion, in view; the other clients' follow it.
+  function seeTakeOver() {
+    showView("issues")
+    var rows = currentView && Array.isArray(currentView.rows) ? currentView.rows : []
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].go && rows[i].go.kind === "adopt") {
+        moveCursor(rows[i].index)
+        // Its row is laid out once the view is: then scrolled into view.
+        Qt.callLater(ensureCursorVisible)
+        break
+      }
     }
-    if (name !== "not_now") return false
-    if (card.kind === "keyhint") settingRequested("keyHint", "Off")
-    svc.dismissOnboarding(card.kind, card.target)
     return true
+  }
+
+  // Not now on the take-over sentence: `takeOverHint` Off for good, which the bar copy
+  // saves through Omarchy's shell, and gone at once (the session's own put-off). Issues
+  // keeps every take-over.
+  function putAwayTakeOver() {
+    settingRequested("takeOverHint", Model.SWITCH_OFF)
+    if (svc && "takeOverPutAway" in svc) svc.takeOverPutAway = true
+    return true
+  }
+
+  // A failure card's own button (omad-8c50i.18, Model.errorWords): Try again runs the
+  // failed change again from its preview, Rescan clients scans, Add a GitHub token… opens
+  // the settings sheet, whose GitHub section takes one.
+  function errorAction(name) {
+    if (!svc) return false
+    if (name === "retry") return typeof svc.retryFailure === "function" && report(svc.retryFailure())
+    // The scan answers the card's question: it goes, and the views show what was found.
+    if (name === "rescan") {
+      if (typeof svc.rescan !== "function" || svc.rescan() === false) return false
+      if (typeof svc.dismissError === "function") svc.dismissError()
+      return true
+    }
+    if (name === "settings") {
+      settingsOpen = true
+      return true
+    }
+    return false
   }
 
   // The failure card's Copy details.
@@ -790,7 +834,7 @@ Item {
     interval: 3000
     onTriggered: {
       root.cardNote = ""
-      root.onboardingNote = ""
+      root.resultNote = ""
     }
   }
 
@@ -812,12 +856,9 @@ Item {
       return true
     }
     if (name === "backup") return backUp()
-    // Updates with nothing managed (omad-8c50i.4): take over the client the view names,
-    // which is the one the first run's card names, through the card's own plan sheet.
-    if (name === "take_over") {
-      var offer = Model.takeOverTarget(targets, filter)
-      return !!offer && takeOver(offer.id)
-    }
+    // Updates and Addons with nothing managed (omad-8c50i.39): the addons already there.
+    if (name === "see_take_over") return seeTakeOver()
+    if (name === "not_now") return putAwayTakeOver()
     // A missing client's card (§2.2): scan for the clients again, or forget this one
     // through the plain `targets rm` its own problem offers (the forget plan sheet).
     if (name === "rescan") return typeof svc.rescan === "function" && svc.rescan() !== false
@@ -825,7 +866,7 @@ Item {
     if (name === "add") return push({ "title": Model.copy("addclient.title"), "component": addClientComponent, "props": {} })
     if (name === "forget") {
       var forget = Model.forgetAction(selectedTarget)
-      return !!forget && runCli(forget, "Forget " + Model.heroTitle(targets, filter))
+      return !!forget && runCli(forget, Model.copy("activity.label.forget", { "client": Model.heroTitle(targets, filter) }))
     }
     if (name !== "retry" && name !== "read_errors" && name !== "refresh_backups") return false
     if (view === "search") return !!currentView && typeof currentView.searchAgain === "function" && currentView.searchAgain()
@@ -974,7 +1015,7 @@ Item {
                 Accessible.role: Accessible.Button
                 Accessible.name: tooltipText
                 readonly property bool spinning: !!root.svc && root.svc.checking === true
-                enabled: root.canAct
+                enabled: root.canAct && !root.noClient
                 opacity: enabled ? 1.0 : 0.4
                 foreground: root.foreground
                 fontFamily: root.fontFamily
@@ -1045,7 +1086,7 @@ Item {
           visible: !root.cardMode && root.targets.length > 0
           width: parent.width
           showLabel: false
-          label: "Client"
+          label: Model.copy("panel.scope.label")
           value: root.filter
           // The open list says each client's counts and whether it runs, which help choose;
           // closed, it names the scope only, its counts being the hero's and the tabs'
@@ -1237,31 +1278,6 @@ Item {
             onClicked: function(name) { if (name === "show") root.showInterrupted() }
           }
 
-          // The first run's card (1n2p.32): take over, record Lua errors, or the key tip.
-          NoticeCard {
-            objectName: "onboardingCard"
-            visible: !!root.onboarding
-            width: parent.width
-            kind: "info"
-            title: root.onboarding ? root.onboarding.title : ""
-            body: !root.onboarding ? "" : root.onboarding.line !== "" ? root.onboarding.sentence + "\n" + root.onboarding.line
-              : root.onboarding.sentence
-            buttons: root.onboarding ? root.onboarding.buttons : []
-            foreground: root.foreground
-            urgent: root.urgent
-            fontFamily: root.fontFamily
-            onClicked: function(name) { root.runOnboarding(name) }
-          }
-
-          PlainLabel {
-            objectName: "onboardingCopied"
-            visible: !!root.onboarding && text !== ""
-            color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-            text: root.onboardingNote
-          }
-
           // ---------- A page: its back button, then the page itself ----------
           Button {
             objectName: "backButton"
@@ -1380,7 +1396,35 @@ Item {
             spacing: Style.spacing.sm
 
             PlainLabel {
+              objectName: "errorTitle"
+              visible: root.errorWorded
+              width: parent.width
+              wrapMode: Text.WordWrap
+              elide: Text.ElideNone
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              font.bold: true
+              text: root.errorWorded ? String(root.lastError.title) : ""
+            }
+
+            PlainLabel {
+              objectName: "errorSentence"
+              visible: root.errorWorded && text !== ""
+              width: parent.width
+              wrapMode: Text.WordWrap
+              elide: Text.ElideNone
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              text: root.errorWorded ? String(root.lastError.sentence || "") : ""
+            }
+
+            // The CLI's own message: the card's text for a code with no words (a newer
+            // CLI's); a code with words keeps it under Details (design doc §6.1).
+            PlainLabel {
               objectName: "errorMessage"
+              visible: !root.errorWorded
               width: parent.width
               wrapMode: Text.WordWrap
               color: root.foreground
@@ -1412,6 +1456,27 @@ Item {
                 onClicked: root.searchFor(root.lastError.search)
               }
 
+              // The code's own buttons (omad-8c50i.18): Try again (a change kept to run
+              // again), Rescan clients, Add a GitHub token….
+              Repeater {
+                model: root.errorWorded ? root.errorButtons : []
+
+                Button {
+                  required property var modelData
+                  objectName: "errorButton_" + modelData.name
+                  enabled: modelData.name !== "retry" || (root.canAct && !root.busy)
+                  opacity: enabled ? 1.0 : 0.4
+                  text: String(modelData.text || "")
+                  Accessible.role: Accessible.Button
+                  Accessible.name: text
+                  bordered: true
+                  foreground: root.foreground
+                  fontFamily: root.fontFamily
+                  fontSize: Style.font.caption
+                  onClicked: root.errorAction(modelData.name)
+                }
+              }
+
               Repeater {
                 model: root.lastError && Array.isArray(root.lastError.fixes) ? root.lastError.fixes : []
 
@@ -1422,7 +1487,9 @@ Item {
                   objectName: "fix_" + index
                   enabled: root.canAct && !root.busy
                   opacity: enabled ? 1.0 : 0.4
-                  text: isFix ? "Fix: " + modelData.command : modelData.command
+                  // Named for what it does (Model.fixLabel, omad-8c50i.17), never its
+                  // command line, which only Copy command copies.
+                  text: String(modelData.label || "")
                   Accessible.role: Accessible.Button
                   Accessible.name: text
                   bordered: isFix
@@ -1430,9 +1497,37 @@ Item {
                   fontFamily: root.fontFamily
                   fontSize: Style.font.caption
                   // The failure's own fix, not `modelData`: the Repeater's copy turns its
-                  // argv into a list the classifier refuses.
-                  onClicked: root.runCli(root.lastError.fixes[index], isFix ? "Fix" : "Fix (alternative)")
+                  // argv into a list the classifier refuses. Its run says the same words.
+                  onClicked: root.runCli(root.lastError.fixes[index], text)
                 }
+              }
+
+              // The first fix's command line, for a terminal (design doc §6.1).
+              Button {
+                objectName: "copyFixCommand"
+                visible: !!root.lastError && Array.isArray(root.lastError.fixes) && root.lastError.fixes.length > 0
+                text: Model.copy("card.action.copy_command")
+                Accessible.role: Accessible.Button
+                Accessible.name: text
+                bordered: false
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                fontSize: Style.font.caption
+                onClicked: root.copyFixCommand(root.lastError.fixes, "card")
+              }
+
+              // Details: the CLI's own message, for a code with words (omad-8c50i.18).
+              Button {
+                objectName: "errorDetails"
+                visible: root.errorWorded && !!root.lastError && String(root.lastError.message || "") !== ""
+                text: Model.copy(root.errorDetailsOpen ? "card.action.hide_details" : "card.action.details")
+                Accessible.role: Accessible.Button
+                Accessible.name: text
+                bordered: false
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                fontSize: Style.font.caption
+                onClicked: root.errorDetailsOpen = !root.errorDetailsOpen
               }
 
               // A request that ended with no envelope: what ran and how it ended, for a
@@ -1458,6 +1553,18 @@ Item {
                 font.pixelSize: Style.font.caption
                 text: root.cardNote
               }
+            }
+
+            // Details opened: the CLI's own message, plain, as it wrote it.
+            PlainLabel {
+              objectName: "errorDetailsText"
+              visible: root.errorWorded && root.errorDetailsOpen
+              width: parent.width
+              wrapMode: Text.WrapAnywhere
+              color: root.cardDim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              text: root.lastError ? String(root.lastError.message || "") : ""
             }
 
             // A prose fix, or one the classifier refused: text.
@@ -1545,7 +1652,8 @@ Item {
               objectName: "itemFix_" + index
               enabled: root.canAct && !root.busy
               opacity: enabled ? 1.0 : 0.4
-              text: "Fix: " + modelData.command
+              // Named for what it does (Model.fixLabel, omad-8c50i.17).
+              text: String(modelData.label || "")
               Accessible.role: Accessible.Button
               Accessible.name: text
               bordered: true
@@ -1553,8 +1661,30 @@ Item {
               fontFamily: root.fontFamily
               fontSize: Style.font.caption
               // The result's own fix, not `modelData` (see the failure card's).
-              onClicked: root.runCli(root.lastResult.fixes[index], "Fix")
+              onClicked: root.runCli(root.lastResult.fixes[index], text)
             }
+          }
+
+          // The first fix's command line, for a terminal (design doc §6.1).
+          Button {
+            objectName: "itemFixCopy"
+            text: Model.copy("card.action.copy_command")
+            Accessible.role: Accessible.Button
+            Accessible.name: text
+            bordered: false
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            fontSize: Style.font.caption
+            onClicked: root.copyFixCommand(root.lastResult.fixes, "result")
+          }
+
+          PlainLabel {
+            objectName: "itemFixCopied"
+            visible: text !== ""
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            text: root.resultNote
           }
         }
 
@@ -1600,7 +1730,7 @@ Item {
             foreground: root.foreground
             urgent: root.urgent
             fontFamily: root.fontFamily
-            onUndoRequested: root.runCli(root.resultUndo, "Undo")
+            onUndoRequested: root.runCli(root.resultUndo, Model.copy("activity.label.undo"))
             onHoveredChanged: root.toastHovered(hovered)
           }
         }
@@ -1651,15 +1781,15 @@ Item {
       z: 9
       reference: true
       opened: root.helpOpen
-      title: "Keys · " + (root.cardMode ? "Problem card"
-        : (root.topPage ? String(root.topPage.title || "") : String(Model.VIEW_TITLES[root.view] || "")))
+      title: Model.copy("keys.title", { "where": root.cardMode ? Model.copy("keys.where.card")
+        : (root.topPage ? String(root.topPage.title || "") : String(Model.VIEW_TITLES[root.view] || "")) })
       foreground: root.foreground
       fontFamily: root.fontFamily
       onCanceled: root.helpOpen = false
 
       Repeater {
         objectName: "helpSections"
-        model: root.helpOpen ? Model.helpSections(root.keyContext, !!root.onboarding && !root.cardMode) : []
+        model: root.helpOpen ? Model.helpSections(root.keyContext) : []
 
         Column {
           required property var modelData

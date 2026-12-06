@@ -5,12 +5,12 @@ The Omarchy bar widget for [omaddons](https://github.com/a44-io/omaddons), a Wor
 <table>
 <tr>
 <td valign="top" width="50%">
-<img src="docs/updates.png" alt="The omaddons bar widget's panel on its Updates view: DBM and DBM-Party-Forever updates waiting on WoW: Forever, with an Update WoW: Forever button">
-<img src="docs/settings.png" alt="The widget's Settings sheet: panel width, refresh, update and notification options, omaddons' channel and automatic backups, the clients, and GitHub access">
+<img src="docs/updates.png" alt="The omaddons bar widget's panel on its Updates view: DBM and Dominos updates waiting on WoW: Forever, each from its installed version to the new one, with an Update WoW: Forever button">
+<img src="docs/settings.png" alt="The widget's Settings sheet: panel width, refresh, update and notification options, the omaddons binary, omaddons' channel, automatic backups and how long automatic updates wait, the clients, and GitHub access">
 </td>
 <td valign="top" width="50%">
 <img src="docs/search.png" alt="The Search view for WoW: Forever: the built-in catalog of well-known addons, each saying it works on WoW: Forever and where it comes from, with Install on the hovered row">
-<img src="docs/backups.png" alt="The Backups view for WoW: Forever: automatic backups on, 14 WTF backups made after play sessions or by hand, each with its file count and size">
+<img src="docs/backups.png" alt="The Backups view for WoW: Forever: automatic backups on, 14 WTF backups made by hand, after play, and before a change or a restore, each with its file count and size">
 </td>
 </tr>
 </table>
@@ -53,7 +53,7 @@ Each command is an argument list, never a shell or a string, and runs in your de
 - `inotifywait`, on the directory omaddons' `status` names, to hear when omaddons' state changed.
 - `wl-copy`, with the text it copies on its standard input, never in its arguments, and `wl-paste`, to read an addon list you paste.
 - `omarchy-notification-send`, for notifications that carry names and counts only.
-- `omarchy-launch-browser`, only for an `https` link to GitHub, WoWInterface, Tukui or WowAce; `xdg-open`, only for a client's `AddOns` folder; `omarchy-launch-config-editor`, only for the `config.toml` path omaddons reported.
+- `omarchy-launch-browser`, only for an `https` link to GitHub, WoWInterface, Tukui or WowAce; `xdg-open`, only for a client's `AddOns` folder; `omarchy-launch-editor`, only for the `config.toml` path omaddons reported, which opens it in the editor `omarchy default editor` chose.
 - `omarchy-shell shell summon a44.omaddons {}`, to open its panel, only when Omarchy's shell has no summon call.
 
 It never downloads or installs anything, never writes a file, and never changes its own folder: only Omarchy's plugin commands add, update and remove it. Commands it shows for you to run, such as the ones below, it copies to the clipboard and never runs.

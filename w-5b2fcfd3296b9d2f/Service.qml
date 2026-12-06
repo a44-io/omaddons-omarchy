@@ -60,11 +60,15 @@ Item {
   property var interrupted: null
   // The silent checkpoints held back while a change waits to be finished (afterStatus).
   property var heldCheckpoints: []
-  // The first run (1n2p.32): whether a bar copy's panel was opened by mouse (the
-  // keybinding tip follows it), and the cards put off with Not now, `{kind: [client
-  // ids]}`, both for the shell's lifetime (Model.onboardingCard).
+  // The Issues view's keybinding tip (1n2p.32, omad-8c50i.21, IssuesView.qml): whether a
+  // bar copy's panel was opened by mouse, which the tip follows, and whether its Not now
+  // put it away, both for the shell's lifetime (the `keyHint` setting keeps it away for
+  // good once the shell saves it).
   property bool openedByMouse: false
-  property var onboardingDismissed: ({})
+  property bool keyTipPutAway: false
+  // The Updates and Addons views' take-over sentence put away by its Not now
+  // (omad-8c50i.39), for the shell's lifetime; `takeOverHint` keeps it away for good.
+  property bool takeOverPutAway: false
   property var targets: []
   property var summary: null
   property var lastChange: null
@@ -244,6 +248,9 @@ Item {
   // The open's full scan (1n2p.38): when the last finished, and how old it may grow
   // before an open asks for another (Model.FULL_SCAN_MAX_AGE_MS).
   property double lastFullScanAt: 0
+  // When the last scan ended with no answer (0: none since one answered): no background
+  // scan for fullScanMaxAgeMs after it (omad-8c50i.31); Rescan clients still runs.
+  property double lastFullScanFailedAt: 0
   property int fullScanMaxAgeMs: Model.FULL_SCAN_MAX_AGE_MS
   // An open waits for a status to answer, then asks for the rest (afterOpen).
   property bool openFollowUp: false
@@ -325,7 +332,7 @@ Item {
     // A setting renamed since the player chose it keeps its value (1n2p.35).
     settings = Model.migrateSettings(next)
     // Automatic updates a failure turned off: held until the player turns them on again.
-    if (autoUpdateHeld && autoBefore === "Off" && Model.setting(settings, "autoUpdate") === "On") {
+    if (autoUpdateHeld && autoBefore === Model.SWITCH_OFF && Model.setting(settings, "autoUpdate") === Model.SWITCH_ON) {
       autoUpdateHeld = false
       autoUpdateStopped = false
     }
@@ -363,25 +370,25 @@ Item {
     // when one is due (afterOpen). A view never visited reads nothing.
     if (opened) {
       openFollowUp = true
-      request({ "resource": "status", "template": "status", "label": "Open panel" })
+      request({ "resource": "status", "template": "status", "label": Model.copy("activity.read.status") })
     }
   }
 
-  // After the first status an open sees: Lua errors (the first-run card asks whether a
-  // client records them) and the list (Search and addon pages mark what is installed)
-  // when never read, then a full scan when Model.fullScanDue says so, all in the
-  // background, behind the shown view's read.
+  // After the first status an open sees: Lua errors (an addon page shows its own, and
+  // reads none) and the list (Search and addon pages mark what is installed) when never
+  // read, then a full scan when Model.fullScanDue says so, all in the background, behind
+  // the shown view's read.
   function afterOpen(commandsNow) {
     openFollowUp = false
     // Never in place of the shown view's own read of the same data (one per key).
     if (!errors && reading.indexOf("errors") === -1) {
-      request({ "resource": "errors", "template": "errors", "label": "Issues", "priority": "background" })
+      request({ "resource": "errors", "template": "errors", "label": Model.copy("activity.read.errors"), "priority": "background" })
     }
     if (!lists && reading.indexOf("list") === -1) {
-      request({ "resource": "list", "template": "list", "label": "Installed", "priority": "background" })
+      request({ "resource": "list", "template": "list", "label": Model.copy("activity.read.list"), "priority": "background" })
     }
-    if (Model.fullScanDue(lastFullScanAt, Date.now(), fullScanMaxAgeMs, commandsNow)) {
-      request({ "resource": "status", "template": "status_full", "label": "Scan for clients", "priority": "background" })
+    if (Model.fullScanDue(lastFullScanAt, Date.now(), fullScanMaxAgeMs, commandsNow, lastFullScanFailedAt)) {
+      request({ "resource": "status", "template": "status_full", "label": Model.copy("activity.read.scan"), "priority": "background" })
     }
   }
 
@@ -405,13 +412,13 @@ Item {
   }
 
   function refresh() {
-    return request({ "resource": "status", "template": "status", "label": "Refresh" })
+    return request({ "resource": "status", "template": "status", "label": Model.copy("activity.read.status") })
   }
 
   // A missing client's Rescan clients (design doc §2.2): `status` with its scan, not
   // the cached clients, so a client installed again comes back.
   function rescan() {
-    return request({ "resource": "status", "template": "status_full", "label": "Rescan clients" })
+    return request({ "resource": "status", "template": "status_full", "label": Model.copy("activity.read.scan") })
   }
 
   // Whether the check was taken: false when the network lane's queue is full (UX-42).
@@ -442,11 +449,11 @@ Item {
   }
 
   function readList() {
-    return request({ "resource": "list", "template": "list", "label": "Installed" })
+    return request({ "resource": "list", "template": "list", "label": Model.copy("activity.read.list") })
   }
 
   function readErrors() {
-    return request({ "resource": "errors", "template": "errors", "label": "Issues" })
+    return request({ "resource": "errors", "template": "errors", "label": Model.copy("activity.read.errors") })
   }
 
   // An Issues row's Raw details button: one addon's raw details (`--raw-details`),
@@ -456,7 +463,8 @@ Item {
     rawSelection = selection
     return request({
       "resource": "errors_raw", "template": "errors_raw", "kind": "view", "target": selection.target,
-      "selection": selection, "slots": { "target": selection.target, "addon": selection.addon }, "label": "Raw details"
+      "selection": selection, "slots": { "target": selection.target, "addon": selection.addon },
+      "label": Model.copy("activity.read.errors_raw")
     })
   }
 
@@ -475,7 +483,8 @@ Item {
     var selection = { "key": String(key || "") }
     explainSelection = selection
     return request({
-      "resource": "explain", "cli": cli, "kind": "view", "lane": "local", "selection": selection, "label": "Explain"
+      "resource": "explain", "cli": cli, "kind": "view", "lane": "local", "selection": selection,
+      "label": Model.copy("activity.read.explain")
     })
   }
 
@@ -497,6 +506,21 @@ Item {
     var callback = typeof done === "function" ? done : null
     var copier = copyComponent.createObject(root, { "text": text, "done": callback })
     if (copier) copier.start()
+    else if (callback) callback(false)
+    return true
+  }
+
+  // Opens `path` (the config.toml `config` reported) in the player's editor, through
+  // Omarchy's own launcher (Model.configEditorArgv, omad-8c50i.16), in a process of its
+  // own on no lane. `done(ok)`, when given, hears whether the launcher started: a
+  // missing one never starts, and only that (or no start within copyDeadlineMs) is
+  // false. Its exit says nothing (it execs the editor, or a terminal for one), so it is
+  // never waited on. Whether there was a path to open.
+  function openInEditor(path, done) {
+    if (!Model.configEditorArgv(path)) return false
+    var callback = typeof done === "function" ? done : null
+    var launcher = editorComponent.createObject(root, { "path": path, "done": callback })
+    if (launcher) launcher.start()
     else if (callback) callback(false)
     return true
   }
@@ -544,7 +568,7 @@ Item {
   function pasteAddonList(filter, done) {
     var answer = typeof done === "function" ? done : function(refusal) {}
     if (!canAct) {
-      answer(incompatibleText || "omaddons is not ready")
+      answer(incompatibleText || Model.copy("service.not_ready"))
       return false
     }
     var scope = String(filter || "")
@@ -570,17 +594,17 @@ Item {
   }
 
   function readBackups() {
-    return request({ "resource": "backups", "template": "backups", "label": "Backups" })
+    return request({ "resource": "backups", "template": "backups", "label": Model.copy("activity.read.backups") })
   }
 
   // History's changes (1n2p.30): local, never the network.
   function readHistory() {
-    return request({ "resource": "history", "template": "history", "label": "History" })
+    return request({ "resource": "history", "template": "history", "label": Model.copy("activity.read.history") })
   }
 
   // omaddons' own settings, for the settings sheet (1n2p.31): local, never the network.
   function readConfig() {
-    return request({ "resource": "config", "template": "config", "label": "Settings" })
+    return request({ "resource": "config", "template": "config", "label": Model.copy("activity.read.config") })
   }
 
   // The restore chooser opened for `target`: each backup's addon versions, view-bound.
@@ -589,7 +613,9 @@ Item {
     detailSelection = selection
     return request({
       "resource": "backups_detail", "template": "backups_detail", "kind": "view", "target": selection.target,
-      "selection": selection, "slots": { "target": selection.target }, "label": "Backups"
+      "selection": selection, "slots": { "target": selection.target },
+      "label": selection.target === "" ? Model.copy("activity.read.backups")
+        : Model.copy("activity.read.backups_detail", { "owner": Model.possessive(Model.sheetClient(targets, selection.target, "")) })
     })
   }
 
@@ -603,9 +629,9 @@ Item {
   // through the preview flow.
   function restoreFolder(addon) {
     var spec = failedPreview
-    if (!spec || !spec.slots || !spec.slots.backup) return "nothing to restore"
+    if (!spec || !spec.slots || !spec.slots.backup) return Model.copy("service.nothing_to_restore")
     return run("restore_addon", { "target": spec.slots.target, "addon": String(addon || ""), "backup": spec.slots.backup },
-      "Restore " + addon)
+      Model.copy("restore.label.addon", { "owner": Model.possessive(String(addon || "")) }))
   }
 
   // The panel switched to `view`: read its data when it is older than viewMaxAgeMs or
@@ -663,7 +689,7 @@ Item {
     var shape = Model.searchRequest(selection.query, selection.target)
     var taken = request({
       "resource": "search", "template": shape.template, "lane": "network", "kind": "view", "target": selection.target,
-      "selection": selection, "slots": shape.slots, "label": "Search"
+      "selection": selection, "slots": shape.slots, "label": Model.copy("activity.search")
     })
     if (!taken) searchSelection = before
     var running = networkLane.request
@@ -686,21 +712,24 @@ Item {
     catalogAsked = asked
     var shape = Model.catalogRequest(t)
     return request({ "resource": "catalog", "template": shape.template, "lane": "local", "target": t,
-      "priority": "background", "slots": shape.slots, "label": "Catalog" })
+      "priority": "background", "slots": shape.slots, "label": Model.copy("activity.read.catalog") })
   }
 
   // `d`: one bound dismissal per client in `plan` (`[{target, token}]`, the tokens of the
   // errors read the panel showed), one after another: the mutation lane keeps a single
   // queued user change. The first that does not succeed stops the rest.
   function dismissErrors(plan) {
-    if (!canAct) return incompatibleText || "omaddons is not ready"
-    if (!Array.isArray(plan) || plan.length === 0) return "no new errors to dismiss"
+    if (!canAct) return incompatibleText || Model.copy("service.not_ready")
+    if (!Array.isArray(plan) || plan.length === 0) return Model.copy("result.dismiss.none")
     pendingDismissals = plan.slice(1)
     return dismissOne(plan[0])
   }
 
+  // In the button's words, Mark as seen, the client by player name (omad-8c50i.23).
   function dismissOne(entry) {
-    return runBound("dismiss_errors", { "target": entry.target }, "Dismiss errors on " + entry.target, entry.token)
+    return runBound("dismiss_errors", { "target": entry.target },
+      Model.copy("activity.label.dismiss", { "owner": Model.possessive(Model.sheetClient(targets, String(entry.target || ""), "")) }),
+      entry.token)
   }
 
   // Search's "Every client it works on" (omad-3rre): `ref` installed on each client of
@@ -708,14 +737,16 @@ Item {
   // in turn and one sheet shows every plan; Yes applies them in turn, each bound to its
   // own preview (`apply <plan_id>`), the first that does not commit stopping the rest.
   function installEach(ref, addon, targetIds) {
-    if (!canAct) return incompatibleText || "omaddons is not ready"
+    if (!canAct) return incompatibleText || Model.copy("service.not_ready")
     var ids = Array.isArray(targetIds) ? targetIds : []
-    if (ids.length < 2) return "choose two clients or more"
+    if (ids.length < 2) return Model.copy("service.choose_two")
     var id = eachSerial + 1
     var specs = []
+    // The addon by name, never its ref (omad-8c50i.23).
+    var label = Model.installWords(String(addon || ""), String(ref || ""))
     for (var i = 0; i < ids.length; i++) {
       var spec = { "template": "install", "slots": { "target": String(ids[i]), "ref": String(ref || "") },
-        "label": "Install " + String(addon || ref), "priority": "user", "mode": "match", "shown": [], "each": true, "eachId": id }
+        "label": label, "priority": "user", "mode": "match", "shown": [], "each": true, "eachId": id }
       var refusal = trialBuild(spec)
       if (refusal) return refusal
       specs.push(spec)
@@ -741,7 +772,7 @@ Item {
     if (outcome !== "ok") {
       eachInstall = null
       failedPreview = r.spec
-      lastError = errorOf(env, r.label + " on " + client + ": " + outcome)
+      lastError = errorOf(env, Model.copy("service.failed.on", { "label": r.label, "client": client, "why": outcome }), r)
       return
     }
     var decision = Model.previewDecision({ "mode": "match", "shown": [], "again": false, "path": "install",
@@ -811,14 +842,17 @@ Item {
   // was taken: one the full network lane could not take (UX-42) is told to the page as a
   // read that failed, in the lane's words, never left "Reading about it…" with nothing
   // on its way (omad-xyip6.19); the page opened again asks again.
-  function readAddonInfo(ref) {
+  // `name` is the page's addon, for the activity bar's words (omad-8c50i.23): never its ref.
+  function readAddonInfo(ref, name) {
     var selection = { "ref": String(ref || "") }
     if (selection.ref === "") return false
     addonInfoSelection = selection
     addonInfo = { "selection": selection, "data": null, "failed": "" }
+    var shown = String(name || "") || Model.installName(selection.ref)
     var taken = request({
       "resource": "addon_info", "template": "addon_info", "lane": "network", "kind": "view",
-      "selection": selection, "slots": { "ref": selection.ref }, "label": "About " + selection.ref
+      "selection": selection, "slots": { "ref": selection.ref },
+      "label": shown ? Model.copy("activity.read.addon_info", { "addon": shown }) : Model.copy("activity.addon_info")
     })
     if (!taken) addonInfo = { "selection": selection, "data": null, "failed": Model.copy("activity.lane_full") }
     return taken
@@ -836,15 +870,17 @@ Item {
   // each loads on each client; asked once per ref while the page stays open. A read the
   // full network lane could not take is one that failed, as readAddonInfo's: said in the
   // lane's words, and asked again the next time `v` opens them (omad-xyip6.19).
-  function readAddonReleases(ref) {
+  function readAddonReleases(ref, name) {
     var selection = { "ref": String(ref || "") }
     if (selection.ref === "") return false
     if (addonReleases && addonReleases.selection.ref === selection.ref && !addonReleases.failed) return true
     addonReleasesSelection = selection
     addonReleases = { "selection": selection, "data": null, "failed": "" }
+    var shown = String(name || "") || Model.installName(selection.ref)
     var taken = request({
       "resource": "addon_releases", "template": "addon_releases", "lane": "network", "kind": "view",
-      "selection": selection, "slots": { "ref": selection.ref }, "label": "Releases of " + selection.ref
+      "selection": selection, "slots": { "ref": selection.ref },
+      "label": shown ? Model.copy("activity.read.releases", { "owner": Model.possessive(shown) }) : Model.copy("activity.read.releases.any")
     })
     if (!taken) addonReleases = { "selection": selection, "data": null, "failed": Model.copy("activity.lane_full") }
     return taken
@@ -860,7 +896,9 @@ Item {
     changelogSelection = selection
     var taken = request({
       "resource": "changelog", "template": "changelog", "lane": "network", "kind": "view", "target": selection.target,
-      "selection": selection, "slots": { "target": selection.target, "addon": selection.addon }, "label": "Changelog"
+      "selection": selection, "slots": { "target": selection.target, "addon": selection.addon },
+      "label": selection.addon ? Model.copy("activity.read.changelog", { "owner": Model.possessive(selection.addon) })
+        : Model.copy("activity.changelog")
     })
     var mine = !!changelog && !!changelog.selection && changelog.selection.target === selection.target
       && changelog.selection.addon === selection.addon
@@ -946,13 +984,14 @@ Item {
         changed()
       } else {
         failedPreview = r.spec
-        lastError = errorOf(env, r.label + ": " + (outcome === "ok" ? "no repair report" : outcome))
+        lastError = errorOf(env, Model.copy("service.failed",
+          { "label": r.label, "why": outcome === "ok" ? Model.copy("service.no_repair_report") : outcome }), r)
       }
       return
     }
     if (outcome !== "ok") {
       failedPreview = r.spec
-      lastError = errorOf(env, r.label + ": " + outcome)
+      lastError = errorOf(env, r.label + ": " + outcome, r)
       // A way back whose addon moved on (RG-61): the envelope's own words stand, and the
       // errors are read again so the stale button goes; nothing is tried again.
       if (r.cli && Model.classifyCliArgv(r.cli).path === "skip" && env && env.error && env.error.code === "plan_stale") readErrors()
@@ -983,7 +1022,8 @@ Item {
       // Nothing to do: the view refreshes, saying nothing (omad-vqkd).
       changed()
     } else {
-      lastError = { "message": decision.line || r.label + ": no answer to preview", "code": "not_previewed", "fixes": [], "fixText": decision.fixText || "" }
+      lastError = { "message": decision.line || Model.copy("service.failed", { "label": r.label, "why": Model.copy("service.no_answer") }),
+        "code": "not_previewed", "fixes": [], "fixText": decision.fixText || "" }
       changed()
     }
   }
@@ -1000,7 +1040,8 @@ Item {
     if (confirm !== null) {
       Quickshell.execDetached(Model.waitingToastArgv(r.label, Model.PLUGIN_ID))
     } else if (lastError !== null && lastError !== cardBefore) {
-      var title = lastError.message
+      // Its code's title when it has words, never the CLI's message (omad-8c50i.18).
+      var title = lastError.title || lastError.message
       Quickshell.execDetached(Model.resultToastArgv(title, false, Model.PLUGIN_ID))
     }
   }
@@ -1011,11 +1052,12 @@ Item {
   // for a template that takes one on standard input (1n2p.37); buildArgv checks it again.
   // Returns "" or why it was refused.
   function run(name, slots, label, shown, input) {
-    if (!canAct) return incompatibleText || "omaddons is not ready"
+    if (!canAct) return incompatibleText || Model.copy("service.not_ready")
     var template = templates.hasOwnProperty(name) ? templates[name] : null
-    if (!template || template.mutates !== true) return "no such action: " + name
-    if (template.bind === true) return name + " runs with its view's token (runBound)"
-    var spec = { "template": name, "slots": slots || {}, "label": String(label || name), "priority": template.silent === true ? "background" : "user" }
+    if (!template || template.mutates !== true) return cantRun("no such action: " + name)
+    if (template.bind === true) return cantRun(name + " runs with its view's token (runBound)")
+    var spec = { "template": name, "slots": slots || {}, "label": String(label || Model.copy("service.label.change")),
+      "priority": template.silent === true ? "background" : "user" }
     if (typeof input === "string") spec.stdin = input
     var refusal = trialBuild(spec)
     if (refusal) return refusal
@@ -1031,12 +1073,21 @@ Item {
     return ""
   }
 
+  // A request the panel itself got wrong (a template it doesn't have, an argv the
+  // classifier refuses): never the player's doing, so one sentence for them, and the
+  // detail for the shell's log (omad-8c50i.23).
+  function cantRun(detail) {
+    console.warn("omaddons: refused:", detail)
+    return Model.copy("service.cant_run")
+  }
+
   // A `bind` template (`dismiss_errors`): no dialog, the token of the view it acts on.
   function runBound(name, slots, label, token) {
-    if (!canAct) return incompatibleText || "omaddons is not ready"
+    if (!canAct) return incompatibleText || Model.copy("service.not_ready")
     var template = templates.hasOwnProperty(name) ? templates[name] : null
-    if (!template || template.bind !== true) return "no such action: " + name
-    var spec = { "template": name, "slots": slots || {}, "label": String(label || name), "token": String(token || "") }
+    if (!template || template.bind !== true) return cantRun("no such action: " + name)
+    var spec = { "template": name, "slots": slots || {}, "label": String(label || Model.copy("service.label.change")),
+      "token": String(token || "") }
     var refusal = trialBuild(spec)
     if (refusal) return refusal
     mutation({ "resource": name, "template": name, "slots": spec.slots, "label": spec.label, "token": spec.token, "purpose": "bind", "spec": spec })
@@ -1046,10 +1097,11 @@ Item {
   // An argv from CLI output (a fix, a recommendation, an undo): runnable only when the
   // classifier accepts it; destructive ones preview first.
   function runCliArgv(argv, label) {
-    if (!canAct) return incompatibleText || "omaddons is not ready"
+    if (!canAct) return incompatibleText || Model.copy("service.not_ready")
     var verdict = Model.classifyCliArgv(argv)
-    if (!verdict.ok) return "not a command the widget runs (" + verdict.reason + ")"
-    var spec = { "cli": argv.slice(), "label": String(label || verdict.path), "priority": "user" }
+    if (!verdict.ok) return cantRun("not a command the widget runs (" + verdict.reason + ")")
+    // With no label, the words of the command it runs (Model.fixLabel), never its path.
+    var spec = { "cli": argv.slice(), "label": String(label || Model.fixLabel({ "argv": argv }, targets, false)), "priority": "user" }
     // A destructive command, an install or an update the CLI offered (Install BugGrabber,
     // a failure's fix, 1n2p.32): its dry run first, then the plan sheet, as README
     // promises for every install and update; the view never showed what it would bring.
@@ -1074,8 +1126,8 @@ Item {
   // the preview offered, applied; else (no plan-storing path) the real run, bound to its
   // preview's token when the path binds.
   function confirmYes() {
-    if (!confirm || !pendingConfirm) return "nothing to confirm"
-    if (!canAct) return incompatibleText || "omaddons is not ready"
+    if (!confirm || !pendingConfirm) return Model.copy("service.nothing_to_confirm")
+    if (!canAct) return incompatibleText || Model.copy("service.not_ready")
     var pending = pendingConfirm
     confirm = null
     pendingConfirm = null
@@ -1117,7 +1169,7 @@ Item {
 
   function argvOf(r) {
     var opts = {
-      "binary": root.binary, "label": r.label || r.template || "omaddons",
+      "binary": root.binary, "label": r.label || r.template || Model.copy("service.label.change"),
       "templates": root.templates, "preview": r.preview === true, "token": r.token || "", "confirmed": r.confirmed === true,
       "plan": r.plan || null, "stdin": typeof r.stdin === "string" ? r.stdin : null
     }
@@ -1141,7 +1193,7 @@ Item {
       var r = next.start[name]
       if (!r) continue
       if (r.kind === "mutation" && (phase === "incompatible" || r.contextGeneration !== contextGeneration)) {
-        lastError = { "message": incompatibleText || "omaddons changed since this was asked; nothing ran", "code": "incompatible", "fixes": [] }
+        lastError = { "message": incompatibleText || Model.copy("service.changed_meanwhile"), "code": "incompatible", "fixes": [] }
         again = true
         continue
       }
@@ -1187,7 +1239,8 @@ Item {
     var now = Date.now()
     var status = { "failed": statusFailed, "summary": summary, "targets": targets, "issues": machineIssues }
     var next = Model.barState(status, { "phase": phase, "working": Model.barWorking(activities, queues),
-      "nowMs": now, "answeredAtMs": lastRefreshMs, "staleAfterMs": Model.barStaleAfterMs(root.settings) })
+      "nowMs": now, "answeredAtMs": lastRefreshMs, "staleAfterMs": Model.barStaleAfterMs(root.settings),
+      "incompatible": incompatible })
     if (!Model.jsonEqual(bar, next)) bar = next
     var card = Model.phaseCard(phase, { "binary": root.binary, "home": root.home,
       "outcome": statusFailure ? statusFailure.outcome : "", "failure": statusFailure,
@@ -1224,8 +1277,8 @@ Item {
 
   function startAction(r) {
     action = { "name": r.template || r.resource, "label": r.label, "current": 0, "total": 0,
-      "message": !r.preview ? "" : r.mode === "match" ? "Preparing…"
-        : r.mode === "bind" ? "Checking what it would repair…" : "Checking what it would do…" }
+      "message": !r.preview ? "" : Model.copy(r.mode === "match" ? "activity.preview.match.now"
+        : r.mode === "bind" ? "activity.preview.bind.now" : "activity.preview.confirm.now") }
   }
 
   // A progress event of any lane's request: its activity follows it (reads too, UX-34);
@@ -1265,16 +1318,51 @@ Item {
     outcomes = next
   }
 
-  function errorOf(env, fallback) {
+  // The failure card of `env`'s error. `r`, the request it answered, gives the words
+  // what it acted on (Model.askedOf), and a change Try again can run again (`retry`).
+  function errorOf(env, fallback, r) {
     if (env && env.error) {
+      // Its code's words, when it has some: a title, a sentence and the card's own buttons;
+      // the message then shows only under Details (omad-8c50i.18, design doc §6.1).
+      var asked = Model.askedOf(r)
+      var words = Model.errorWords(env.error, { "targets": targets, "argv": asked.argv, "target": asked.target,
+        "addon": asked.addon, "ref": asked.ref, "home": context ? context.HOME : "" })
       return { "message": String(env.error.message || fallback), "code": String(env.error.code || ""),
-        "fixes": Model.fixButtonsBesideSearch(env), "fixText": Model.searchFixOf(env) !== "" ? "" : Model.fixText(env),
+        "title": words ? words.title : "", "sentence": words ? words.sentence : "",
+        "buttons": words ? words.buttons : [], "retry": retrySpec(r),
+        "fixes": Model.fixButtonsBesideSearch(env, targets), "fixText": Model.searchFixOf(env) !== "" ? "" : Model.fixText(env),
         // A restore's ownership choices, and the backup's folder for a copy by hand.
         "choices": Model.ambiguityChoices(env), "folder": Model.backupFolderOf(env),
         // A name nothing is known for: Search for it, in place of its command (omad-z5il).
         "search": Model.searchFixOf(env) }
     }
     return { "message": fallback, "code": "", "fixes": [], "fixText": "", "choices": [], "folder": "", "search": "" }
+  }
+
+  // What a failure card's Try again runs again: the player's change `r` was, by its
+  // template or its argv, previewed first as every change is. null for a read, a
+  // background change, a bound one (its token is the view's) or one client's step of
+  // an install on several.
+  function retrySpec(r) {
+    if (!r || r.kind !== "mutation" || r.priority === "background" || r.purpose === "bind") return null
+    var spec = r.spec || r
+    if (spec.each === true || spec.auto === true) return null
+    if (Array.isArray(spec.cli)) return { "cli": spec.cli.slice(), "label": String(spec.label || r.label || "") }
+    if (typeof spec.template === "string" && spec.template !== "")
+      return { "template": spec.template, "slots": spec.slots || {}, "label": String(spec.label || r.label || ""),
+        "shown": Array.isArray(spec.shown) ? spec.shown : [] }
+    return null
+  }
+
+  // The failure card's Try again (omad-8c50i.18): the failed change run again from its
+  // preview, never its old plan. Returns "" or why it was refused.
+  function retryFailure() {
+    var spec = lastError && lastError.retry ? lastError.retry : null
+    if (!spec) return Model.copy("service.nothing_to_retry")
+    var refusal = spec.cli ? runCliArgv(spec.cli, spec.label) : run(spec.template, spec.slots, spec.label, spec.shown)
+    // Taken, the card has its answer; the run says how it goes.
+    if (refusal === "") dismissError()
+    return refusal
   }
 
   // Called by a lane (directly, so the values stay JavaScript) when a request ends.
@@ -1385,7 +1473,7 @@ Item {
       // the read went.
       if (r.priority === "background") console.warn("omaddons:", r.label + ":", outcome)
       else {
-        lastError = env ? errorOf(env, r.label + ": " + outcome) : failureOf(r, outcome, tail)
+        lastError = env ? errorOf(env, r.label + ": " + outcome, r) : failureOf(r, outcome, tail)
         lastErrorResource = r.resource
         // A row waiting for its notes says they could not be read, never "Reading…".
         if (r.resource === "changelog") changelog = { "selection": r.selection, "data": null, "failed": lastError.message }
@@ -1477,7 +1565,7 @@ Item {
       // A failed status says why (a broken config.toml, a corrupt state file), never
       // "no clients found"; the next one that answers takes it away.
       if (outcome === "failed") {
-        lastError = errorOf(env, "omaddons status failed")
+        lastError = errorOf(env, Model.copy("failure.failed", { "label": r.label }), r)
         lastErrorResource = "status"
       } else if (lastErrorResource === "status") {
         lastError = null
@@ -1494,7 +1582,10 @@ Item {
         lastResult = seen
       }
       refreshBar()
-      if (outcome === "ok" && r.template === "status_full") lastFullScanAt = Date.now()
+      if (outcome === "ok" && r.template === "status_full") {
+        lastFullScanAt = Date.now()
+        lastFullScanFailedAt = 0
+      }
       if (outcome === "ok") statusApplied()
       // The first status that answers after an open, whichever asked it: a refresh may
       // have taken the open's place in the queue, or answered while it waited.
@@ -1503,16 +1594,30 @@ Item {
       // a fresh install has no discovery cache, and the bar would say "No World of
       // Warcraft here yet" until the first open. After afterOpen, so an open's own scan
       // (queued there) is the one.
-      if (outcome === "ok" && Model.scanAsked(r.template, model.commands, [localLane.request], queues)) {
-        request({ "resource": "status", "template": "status_full", "label": "Scan for clients", "priority": "background" })
+      if (outcome === "ok" && Model.scanAsked(r.template, model.commands, [localLane.request], queues,
+          lastFullScanFailedAt, Date.now(), fullScanMaxAgeMs)) {
+        request({ "resource": "status", "template": "status_full", "label": Model.copy("activity.read.scan"), "priority": "background" })
       }
+      return
+    }
+    // A scan (`status -v`, discovery's) that ended with no answer while the panel shows a
+    // good answer of this session keeps that answer and its views (omad-8c50i.31): the
+    // failure line says which read did not finish, no retry runs, and no background scan
+    // runs again for fullScanMaxAgeMs. A cached status that fails, or any failure with no
+    // answer behind it, is the card below.
+    if (r.template === "status_full" && phase === "ok" && lastRefreshMs > 0) {
+      lastFullScanFailedAt = Date.now()
+      lastError = failureOf(r, outcome, tail)
+      lastErrorResource = "status"
       return
     }
     // malformed, oversized, timeout, cancelled or stuck: no answer to show. The card says
     // which (Model.phaseCard) and the status read is asked again by itself; the bar keeps
     // the last answer until it goes stale (Model.barState).
     phase = "unreachable"
-    unreachableText = outcome === "malformed" ? (tail.length ? tail.join("\n") : "omaddons gave no answer") : "omaddons status: " + outcome
+    // What went wrong, for the shell's log and a bug report: the CLI's own stderr when it
+    // gave one, else the words of the outcome (omad-8c50i.23).
+    unreachableText = outcome === "malformed" && tail.length ? tail.join("\n") : Model.failureWords(r.label, outcome)
     statusFailure = failureFacts(r, outcome, tail)
     scheduleRetry()
     refreshBar()
@@ -1559,13 +1664,13 @@ Item {
         lastResult = { "ok": repair.exitCode === 0, "line": Model.resultLine(env, root.context, targets),
           "partial": repair.state === "DONE_PARTIAL", "commands": commandsOf, "fixes": [],
           "repair": repair.repaired, "statusSeen": false, "statusAfter": lastRequestId }
-        lastError = repair.error ? errorOf(env, r.label + " failed") : null
+        lastError = repair.error ? errorOf(env, Model.copy("failure.failed", { "label": r.label }), r) : null
       } else {
         // A plan's apply reads as the command it ran ("Updated 1 addon").
         var view = r.purpose === "planned" ? (Model.applyResult(env) || env) : env
-        lastResult = { "ok": outcome === "ok", "line": Model.resultLine(view, root.context, targets), "partial": !!env && env.partial === true,
-          "commands": commandsOf, "fixes": Model.itemFixes(view) }
-        lastError = outcome === "ok" ? null : errorOf(env, r.label + " failed")
+        lastResult = { "ok": outcome === "ok", "line": Model.resultLine(view, root.context, targets, Model.askedOf(r)), "partial": !!env && env.partial === true,
+          "commands": commandsOf, "fixes": Model.itemFixes(view, targets) }
+        lastError = outcome === "ok" ? null : errorOf(env, Model.copy("failure.failed", { "label": r.label }), r)
         // A client added by its folder (1n2p.32): the clients read with their scan, which
         // also puts the new client into the discovery cache the cached reads start from.
         if (r.template === "targets_add" && outcome === "ok") rescan()
@@ -1685,13 +1790,8 @@ Item {
     heldCheckpoints = interrupted ? due : []
     if (!interrupted) {
       for (var i = 0; i < due.length; i++) {
-        run("backup_auto", { "target": due[i] }, first ? "Settings checkpoint at widget start" : "Settings checkpoint after play")
+        run("backup_auto", { "target": due[i] }, Model.copy(first ? "activity.label.checkpoint.start" : "activity.label.checkpoint.played"))
       }
-    }
-    // A client that records no Lua errors: one `errors` read (local) says whether a
-    // BugGrabber build is known for it, for the first run's card (1n2p.32).
-    if (Model.needsCaptureRead(targets, errors)) {
-      request({ "resource": "errors", "template": "errors", "priority": "background", "label": "Read Lua errors" })
     }
     var reads = stopped.slice()
     var stale = Model.errorsToRefresh(targets)
@@ -1725,7 +1825,7 @@ Item {
   // the doorbell when it changes what `status` reports.
   function readErrorsOf(target) {
     request({ "resource": "errors_target", "template": "errors_target", "target": target, "slots": { "target": target },
-      "priority": "background", "label": "Read Lua errors" })
+      "priority": "background", "label": Model.copy("activity.read.errors") })
   }
 
   // An update check when `status` says one is due (M3-D12), at most once per
@@ -1735,11 +1835,11 @@ Item {
     var now = Date.now()
     if (!Model.autoCheckDue(switchOn("autoCheck"), summary, lastAutoCheckMs, now, autoCheckIntervalMs)) return
     lastAutoCheckMs = now
-    request({ "resource": "check", "template": "check", "lane": "network", "priority": "background", "label": "Automatic update check" })
+    request({ "resource": "check", "template": "check", "lane": "network", "priority": "background", "label": Model.copy("activity.check") })
   }
 
   function switchOn(key) {
-    return Model.setting(root.settings, key) === "On"
+    return Model.setting(root.settings, key) === Model.SWITCH_ON
   }
 
   // ---- automatic updates (1n2p.36): the one place the widget changes addons with no
@@ -1760,7 +1860,7 @@ Item {
     if (!due.run) return
     autoUpdateStage = "list"
     autoUpdateListAfter = lastRequestId + 1
-    request({ "resource": "list", "template": "list", "label": "Installed", "priority": "background" })
+    request({ "resource": "list", "template": "list", "label": Model.copy("activity.read.list"), "priority": "background" })
   }
 
   // The list answered: `update --auto`'s preview over every client (RG-63), as a `match`
@@ -1805,7 +1905,7 @@ Item {
       return
     }
     autoUpdateStage = ""
-    if (act === "stop") stopAutoUpdate(env ? errorOf(env, r.label + " failed") : null)
+    if (act === "stop") stopAutoUpdate(env ? errorOf(env, Model.copy("failure.failed", { "label": r.label }), r) : null)
   }
 
   // The apply's answer (Model.autoUpdateApplyAct): a notification says what changed,
@@ -1815,7 +1915,7 @@ Item {
     autoUpdateStage = ""
     var act = Model.autoUpdateApplyAct(outcome, env)
     if (act === "done" && canAct) Quickshell.execDetached(Model.autoUpdateToastArgv(Model.autoUpdateFacts(env, targets), Model.PLUGIN_ID))
-    if (act === "stop") stopAutoUpdate(env ? errorOf(env, r.label + " failed") : failureOf(r, outcome, tail))
+    if (act === "stop") stopAutoUpdate(env ? errorOf(env, Model.copy("failure.failed", { "label": r.label }), r) : failureOf(r, outcome, tail))
     changed()
   }
 
@@ -1829,21 +1929,11 @@ Item {
       lastError = error
       lastResult = { "ok": false, "line": error.message, "partial": false, "commands": [] }
     }
-    settingRequested("autoUpdate", "Off")
+    settingRequested("autoUpdate", Model.SWITCH_OFF)
     if (canAct) Quickshell.execDetached(Model.autoUpdateStoppedToastArgv(Model.updateFacts(targets, summary), Model.PLUGIN_ID))
   }
 
-  // ------------------------------------------------------------- onboarding and show
-
-  // A first-run card put off (Not now, 1n2p.32): for the shell's lifetime, per client.
-  function dismissOnboarding(kind, target) {
-    var next = {}
-    for (var k in onboardingDismissed) next[k] = onboardingDismissed[k].slice()
-    var list = next[kind] || []
-    if (list.indexOf(String(target || "")) === -1) list.push(String(target || ""))
-    next[kind] = list
-    onboardingDismissed = next
-  }
+  // ------------------------------------------------------------- cards and show
 
   // The cards the panel shows now, by kind, for IPC's state() (1n2p.34): the phase
   // card's (Model.phaseCard), which stands alone; else "interrupted" for an interrupted
@@ -2112,6 +2202,78 @@ Item {
         }
         onExited: function(exitCode, exitStatus) { copier.settle(exitCode === 0 && exitStatus === 0) }
         onRunningChanged: if (!running && !copier.started) copier.settle(false)
+      }
+    }
+  }
+
+  // One launch of the player's editor (openInEditor): Omarchy's launcher through its
+  // builder, given no input. Decided on `started` alone: a missing launcher never starts,
+  // it only stops running (F0); one that started is opening the editor whatever its exit,
+  // since it execs the editor, or a terminal for one, which may outlive the panel. So the
+  // answer never waits for its exit, and a child that started is never stopped: the
+  // launcher goes once that child ends on its own.
+  Component {
+    id: editorComponent
+
+    Item {
+      id: editorLauncher
+
+      property string path: ""
+      property var done: null
+      property bool started: false
+      property bool settled: false
+
+      function start() {
+        deadline.restart()
+        child.running = true
+      }
+
+      function settle(ok) {
+        if (settled) return
+        settled = true
+        deadline.stop()
+        var callback = done
+        done = null
+        // The sheet that asked may have closed before the launcher started.
+        if (callback) {
+          try {
+            callback(ok)
+          } catch (e) {
+            console.warn("omaddons: an editor launch's answer reached no view:", e)
+          }
+        }
+        finish()
+      }
+
+      // Goes once it answered and its child is not running; stopping a child that
+      // started would stop the editor it became.
+      function finish() {
+        if (settled && !child.running) editorLauncher.destroy()
+      }
+
+      // No start in time: the child is stopped, and nothing opened.
+      Timer {
+        id: deadline
+        interval: root.copyDeadlineMs
+        onTriggered: {
+          if (editorLauncher.started) return
+          if (child.running) child.running = false
+          editorLauncher.settle(false)
+        }
+      }
+
+      Process {
+        id: child
+        command: Model.configEditorArgv(editorLauncher.path)
+        onStarted: {
+          editorLauncher.started = true
+          editorLauncher.settle(true)
+        }
+        onRunningChanged: {
+          if (running) return
+          if (editorLauncher.started) editorLauncher.finish()
+          else editorLauncher.settle(false)
+        }
       }
     }
   }

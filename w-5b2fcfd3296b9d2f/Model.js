@@ -70,6 +70,8 @@ var asciiLower = View.asciiLower
 var shownOf = View.shownOf
 var possessive = View.possessive
 var sheetClient = View.sheetClient
+var clientNames = View.clientNames
+var changeWord = View.changeWord
 // History
 var HISTORY_LIMIT = View.HISTORY_LIMIT
 var HISTORY_FIXED = View.HISTORY_FIXED
@@ -113,7 +115,6 @@ var keyScopes = View.keyScopes
 var keyRows = View.keyRows
 var keyRow = View.keyRow
 var panelKey = View.panelKey
-var onboardingKey = View.onboardingKey
 var dialogKey = View.dialogKey
 var helpKey = View.helpKey
 var actionRow = View.actionRow
@@ -237,6 +238,8 @@ var backupCardLines = View.backupCardLines
 var backupView = View.backupView
 var backupSections = View.backupSections
 var backupRequest = View.backupRequest
+var backupNothing = View.backupNothing
+var wtfOf = View.wtfOf
 var pruneRequest = View.pruneRequest
 var restoreBlocked = View.restoreBlocked
 var backupAddons = View.backupAddons
@@ -339,6 +342,11 @@ function doorbellDirOf(env) {
 
 // Omarchy ignores manifest defaults, so they live here too; a test holds them equal to
 // manifest.json's `barWidget.defaults`.
+// A switch setting's stored values: data the settings file keeps, never words a player
+// reads (settingText says them). The QML sets and compares through these.
+var SWITCH_ON = "On"
+var SWITCH_OFF = "Off"
+
 var DEFAULT_SETTINGS = {
   "binary": "",
   "panelWidth": 600,
@@ -348,8 +356,12 @@ var DEFAULT_SETTINGS = {
   // Toasts while a game runs (1n2p.33): Off holds them for one digest after the session.
   "notifyWhilePlaying": "Off",
   "refreshIntervalSec": 300,
-  // The first run's keybinding tip (1n2p.32): On until the player has seen it.
+  // The keybinding tip, a suggestion in Issues (1n2p.32, omad-8c50i.21): On until the
+  // player copies its line or puts it away.
   "keyHint": "On",
+  // The Updates and Addons views' take-over sentence while nothing is managed
+  // (omad-8c50i.39): On until the player's Not now.
+  "takeOverHint": "On",
   // Routine updates installed by themselves after a background check (1n2p.36): Off
   // until the player turns it on.
   "autoUpdate": "Off"
@@ -365,6 +377,7 @@ var SETTING_RULES = {
   "notifyWhilePlaying": { "type": "switch" },
   "refreshIntervalSec": { "type": "integer", "min": 30, "max": 3600, "step": 30 },
   "keyHint": { "type": "switch" },
+  "takeOverHint": { "type": "switch" },
   "autoUpdate": { "type": "switch" }
 }
 
@@ -412,7 +425,9 @@ function boolSetting(settings, key, def) {
 // ------------------------------------------------------------- the settings sheet (1n2p.31)
 
 // The panel's own settings, in the sheet's order (design doc §2.7). `keyHint` is the
-// first run's tip, which seeing it turns off: never a setting a player picks.
+// Issues view's key tip, which its Copy the line and Not now turn Off (omad-8c50i.21),
+// and `takeOverHint` the Updates and Addons views' take-over sentence, which its Not now
+// turns Off (omad-8c50i.39): never settings a player picks.
 var PANEL_SETTING_KEYS = ["panelWidth", "refreshIntervalSec", "autoCheck", "autoUpdate", "notifyErrors", "notifyUpdates", "notifyWhilePlaying",
   "binary"]
 
@@ -469,6 +484,24 @@ function steppedSetting(settings, key, step, wrap) {
 function typedPath(text) {
   var s = str(text).trim()
   return s === "" || s.charAt(0) === "/" ? s : null
+}
+
+// A typed row's box, in the row it edits (omad-8c50i.41): what it shows while empty, and
+// the sentence under it. Empty is a value for both: the binary's is the one on PATH, and
+// a client's name the built-in one, said in words, since `status` reports only the name
+// a client goes by and the widget never makes one up (M3-D2). "" for any other row.
+function editPlaceholder(row) {
+  if (!row) return ""
+  if (row.kind === "path" && row.key === "binary") return copy("settings.value.binary_found")
+  if (row.kind === "name") return copy("settings.clients.name.placeholder")
+  return ""
+}
+
+function editHelp(row) {
+  if (!row) return ""
+  if (row.kind === "path" && row.key === "binary") return copy("settings.panel.binary.edit")
+  if (row.kind === "name") return copy("settings.clients.name.edit")
+  return ""
 }
 
 // omaddons' own settings in the sheet (design doc §2.7): each key, the template that sets
@@ -1248,6 +1281,28 @@ function syncRequest(filter, targets) {
   return { "template": "sync_all", "slots": {}, "label": copy("share.paste.label") }
 }
 
+// The Addons view's share buttons (omad-8c50i.15): `{copy, paste}`. Both need the list
+// read (`lists`) and a client on this computer to act on: under All, one client that
+// isn't missing; under one client (`filter`), that client present. Copy also needs a
+// managed addon in the scope (omad-8c50i.10). Before `status` answers (no summary and no
+// client listed: a first load or a failed read) no client is known missing, so only the
+// list read counts, as before.
+function shareButtons(lists, targets, filter, summary) {
+  if (!lists) return { "copy": false, "paste": false }
+  var f = str(filter)
+  var all = Array.isArray(targets) ? targets : []
+  var live = liveTargets(all)
+  var known = !!summary || all.length > 0
+  var present = !known || (f ? !!targetById(live, f) : live.length > 0)
+  return { "copy": present && installedRows(lists, f).length > 0, "paste": present }
+}
+
+// No client on this computer to act on (omad-8c50i.15): the welcome card's state
+// (Model.viewState), where every control outside the card runs nothing.
+function noClient(summary, targets, filter) {
+  return !str(filter) && welcomeCard(summary, targets) !== null
+}
+
 // An export's answer as what a copy puts on the clipboard: `{ok, text, entries, line}`,
 // `line` the flash's words before wl-copy answers (copyFlash says whether it took the
 // text). Nothing to copy, or an export that failed, is `ok: false` with why.
@@ -1727,7 +1782,7 @@ function holdsConsent(argv) {
 // recorded `--reason`: one line, at most LABEL_MAX_CHARS.
 function repairRequest(issue, targetId) {
   if (!issue || issue.autoFixable !== true || !FM_ID_PATTERN.test(str(issue.id))) return null
-  var label = ("Repair: " + str(issue.title)).replace(/[\r\n]+/g, " ")
+  var label = copy("activity.label.repair", { "problem": str(issue.title) }).replace(/[\r\n]+/g, " ")
   if (label.length > LABEL_MAX_CHARS) label = label.slice(0, LABEL_MAX_CHARS - 1) + "…"
   return targetId
     ? { "template": "doctor_fix_target", "slots": { "target": targetId, "fm": issue.id }, "label": label }
@@ -1859,8 +1914,8 @@ function issueFix(action, targets) {
     return way("go", { "kind": "view", "view": "installed", "target": p.target },
       copy(p.target ? "issues.fix.addons" : "issues.fix.addons.all", { "owner": owner }))
   }
-  // `adopt -t <id>` alone is a report; the take-over flow is the frame's (first run,
-  // 1n2p.32): its preview, then the plan sheet.
+  // `adopt -t <id>` alone is a report; the take-over flow is the frame's (1n2p.32): its
+  // preview, then the plan sheet.
   if (p.path === "adopt" && plain && p.target) {
     return way("go", { "kind": "adopt", "view": "installed", "target": p.target }, copy("issues.fix.take_over", { "owner": owner }))
   }
@@ -1948,15 +2003,13 @@ function targetOf(target) {
     "runningUnknown": target.running === null,
     // Why it needs attention, typed (`journal_pending`: an interrupted change, 1n2p.34).
     "attention": stringList(target.attention),
-    // Folders omaddons does not manage there (the first run's take-over, 1n2p.32).
-    "unmanaged": target.folders && typeof target.folders === "object" ? num(target.folders.unmanaged) : 0,
     // From `status -v`: where `o` opens Interface/AddOns.
     "clientDir": str(target.client_dir),
     "missing": target.missing === true,
     "addons": target.addons && typeof target.addons === "object" ? num(target.addons.total) : null,
     // Unmanaged folders a take-over would adopt (the catalog's, and those their TOCs
     // identify, omad-3oru), and dependencies nothing needs: what the Issues view's
-    // suggestions and the first run's card count (1n2p.28).
+    // suggestions count (1n2p.28).
     "adoptable": num(target.adoptable),
     // The addons those folders make (omad-8c50i.8); null from a binary without it.
     "adoptableAddons": typeof target.adoptable_addons === "number" ? num(target.adoptable_addons) : null,
@@ -1973,7 +2026,8 @@ function targetOf(target) {
     } : null,
     "issues": issues,
     "errors": errors ? {
-      // "buggrabber", or "none" with no recorder installed (the first run's card, 1n2p.32).
+      // "buggrabber", or "none" with no recorder installed. The Errors view offers
+      // BugGrabber from the `errors` read's own capture (omad-8c50i.20).
       "capture": str(errors.capture),
       "state": str(errors.state), "coverage": str(errors.coverage), "new": num(errors["new"]),
       "total": num(errors.total), "addons": num(errors.addons),
@@ -1996,7 +2050,11 @@ function targetOf(target) {
       "bytes": typeof backups.bytes === "number" ? backups.bytes : null,
       // Its backups folder is there and can't be listed (omad-ohnbz): never "none yet".
       // An envelope from before the field reads as one that was listed.
-      "unreadable": backups.unreadable === true
+      "unreadable": backups.unreadable === true,
+      // Whether it has a WTF/ to back up (omad-8c50i.40): "absent" for a client never
+      // started, "present" or "unreadable"; "" from a binary before the field, which the
+      // view treats as today, Back up offered.
+      "wtf": ["absent", "present", "unreadable"].indexOf(backups.wtf) !== -1 ? backups.wtf : ""
     } : null,
     // The undo data kept for it (bmcx.4, the Backups card's line): null under
     // `--cached`, which reads no history; `bytes` only with `-v`.
@@ -2007,17 +2065,19 @@ function targetOf(target) {
   }
 }
 
-var KIND_WORDS = { "install": "install", "update": "update", "remove": "removal", "undo": "undo", "restore": "restore",
-  "repair": "repair" }
-
 // The last change, or `{unknown: true}` when the history projection could not tell
-// (never "nothing to undo"); null when there is none.
-function lastChangeOf(change, state) {
+// (never "nothing to undo"); null when there is none. Its `label` (the Undo button's,
+// and its run's) names the kind in the undo sheet's words and the clients by player
+// name from `targets` (reduced status targets; omad-8c50i.22). An undo's undo is a redo.
+function lastChangeOf(change, state, targets) {
   if (state === "unknown") return { "unknown": true }
   if (!change || typeof change !== "object") return null
   var kind = str(change.kind)
-  var targets = stringList(change.targets)
+  var ids = stringList(change.targets)
   var undo = change.undo && typeof change.undo === "object" ? cliAction(change.undo.command, change.undo.argv, true) : null
+  var words = { "change": changeWord(kind), "clients": clientNames(targets, ids) }
+  var label = kind === "undo" ? (ids.length ? copy("redo.label", words) : copy("redo.label.nowhere"))
+    : (ids.length ? copy("undo.label", words) : copy("undo.label.nowhere", words))
   return {
     "unknown": false,
     "run": str(change.run),
@@ -2025,10 +2085,10 @@ function lastChangeOf(change, state) {
     "at": str(change.at),
     "actor": str(change.actor),
     "reason": strOrNull(change.reason),
-    "targets": targets,
+    "targets": ids,
     "changes": change.changes && typeof change.changes === "object" ? change.changes : {},
     "redo": kind === "undo",
-    "label": (kind === "undo" ? "Redo " : "Undo ") + (KIND_WORDS[kind] || kind) + (targets.length ? " on " + joinNames(targets) : ""),
+    "label": label,
     "undo": undo
   }
 }
@@ -2064,7 +2124,7 @@ function reduceStatus(env) {
     "targets": targets,
     "journal": journal ? { "pending": num(journal.pending), "inProgress": journal.in_progress === true } : null,
     "summary": summary,
-    "lastChange": lastChangeOf(data.last_change, data.last_change_state),
+    "lastChange": lastChangeOf(data.last_change, data.last_change_state, targets),
     // Absent until the binary reports it.
     "widget": data.widget && typeof data.widget === "object" ? data.widget : null,
     // The GitHub token's state (the settings sheet's GitHub section, omad-r0to): never
@@ -2151,11 +2211,21 @@ var FULL_SCAN_MAX_AGE_MS = 10 * 60 * 1000
 
 // Whether a panel open asks for a full scan after its own reads: none was made yet, the
 // last is older than `maxAgeMs`, or the cached status itself asks for one (it offers
-// `status` when no discovery cache exists yet).
-function fullScanDue(lastAtMs, nowMs, maxAgeMs, commands) {
+// `status` when no discovery cache exists yet). Never within `maxAgeMs` of a scan that
+// ended with no answer (`failedAtMs`, omad-8c50i.31): one that took too long would only
+// take too long again.
+function fullScanDue(lastAtMs, nowMs, maxAgeMs, commands, failedAtMs) {
+  if (scanFailedRecently(failedAtMs, nowMs, maxAgeMs)) return false
   if (typeof lastAtMs !== "number" || lastAtMs <= 0) return true
   if (typeof nowMs === "number" && nowMs - lastAtMs > (typeof maxAgeMs === "number" ? maxAgeMs : FULL_SCAN_MAX_AGE_MS)) return true
   return scanHinted(commands)
+}
+
+// Whether a scan ended with no answer (`failedAtMs`, 0 for none) within `maxAgeMs` of
+// `nowMs`.
+function scanFailedRecently(failedAtMs, nowMs, maxAgeMs) {
+  if (typeof failedAtMs !== "number" || failedAtMs <= 0 || typeof nowMs !== "number") return false
+  return nowMs - failedAtMs <= (typeof maxAgeMs === "number" ? maxAgeMs : FULL_SCAN_MAX_AGE_MS)
 }
 
 // Whether a status's commands ask for a full `status`: `status --cached` offers it when
@@ -2169,9 +2239,12 @@ function scanHinted(commands) {
 // asks for `status`, so the bar would say "No World of Warcraft here yet" until the panel
 // was first opened. Never for a full status's own answer, and never while a full status
 // runs (`running`, the lanes' requests) or waits (`queues`): one hint, one scan. A scan
-// that fails leaves the cache missing, and the next cached status asks again.
-function scanAsked(template, commands, running, queues) {
+// that fails leaves the cache missing, and the next cached status would ask again: not
+// within `maxAgeMs` of a scan that ended with no answer (`failedAtMs` at `nowMs`,
+// omad-8c50i.31), so a scan that always takes too long never loops.
+function scanAsked(template, commands, running, queues, failedAtMs, nowMs, maxAgeMs) {
   if (template === "status_full" || !scanHinted(commands)) return false
+  if (scanFailedRecently(failedAtMs, nowMs, maxAgeMs)) return false
   var q = queues && typeof queues === "object" ? queues : {}
   var pending = (Array.isArray(running) ? running : []).concat(Array.isArray(q.local) ? q.local : [])
   return !pending.some(function(r) { return !!r && r.resource === "status" && r.template === "status_full" })
@@ -2583,95 +2656,56 @@ function welcomeCard(summary, targets) {
 // bindings.lua): a key free in Omarchy's defaults, opening this widget's panel.
 var KEY_HINT_KEY = "SUPER + ALT + W"
 
+// Lua, not words: its one word is the binding's name, from COPY (omad-8c50i.24).
 function keyHintLine(pluginId) {
-  return "o.bind(" + JSON.stringify(KEY_HINT_KEY) + ", " + JSON.stringify(copy("onboard.keyhint.name")) + ", { panel = "
-    + JSON.stringify(str(pluginId)) + " })"
+  var args = [JSON.stringify(KEY_HINT_KEY), JSON.stringify(copy("issues.keyhint.name")), luaTable({ "panel": str(pluginId) })]
+  return "o.bind(" + args.join(", ") + ")"
 }
 
-// A client that has a status line for its Lua errors and records none (no BugGrabber).
-function capturesNothing(t) {
-  return !!t && !!t.errors && t.errors.capture === "none"
+// `fields` as a Lua table, as Omarchy's bindings.lua writes one: `{ panel = "<plugin id>" }`.
+function luaTable(fields) {
+  return "{ " + Object.keys(fields).map(function(k) { return k + " = " + JSON.stringify(fields[k]) }).join(", ") + " }"
 }
 
-// The client a take-over offers next: the first live client in `filter`'s scope, in
-// order, that manages no addon and holds folders a take-over would adopt (`status`'s
-// `adoptable`, omad-3oru: an offer whose Take over finds nothing is never made), and
-// that `skip` (optional) passes over; null for none. The first run's card and the
-// Updates view's empty state both ask it, so they never name different clients
-// (omad-8c50i.4).
-function takeOverTarget(targets, filter, skip) {
-  var live = liveTargets(scopeTargets(targets, filter))
-  for (var i = 0; i < live.length; i++) {
-    var t = live[i]
-    if (num(t.addons) === 0 && num(t.adoptable) > 0 && !(typeof skip === "function" && skip(t))) return t
-  }
-  return null
+// The take-over the Updates and Addons views offer while no client in `filter`'s scope
+// manages an addon (omad-8c50i.39): every live client there holding folders a take-over
+// would adopt (`status`'s `adoptable`, as Issues' suggestions and the CLI's `adopt` hint
+// count them; omad-3oru: an offer whose take-over finds nothing is never made). `{clients,
+// n, addons}`: those clients in order, what their take-overs adopt in all, and whether
+// that counts addons; when any client lacks `adoptable_addons` (an older binary), every
+// client counts folders, never called addons (takeOverCount). null for none.
+function takeOverOffer(targets, filter) {
+  if (!managesNone(targets, filter)) return null
+  var clients = liveTargets(scopeTargets(targets, filter)).filter(function(t) { return num(t.adoptable) > 0 })
+  if (clients.length === 0) return null
+  var addons = clients.every(function(t) { return takeOverCount(t).addons })
+  var n = 0
+  for (var i = 0; i < clients.length; i++) n += addons ? takeOverCount(clients[i]).n : num(clients[i].adoptable)
+  return { "clients": clients, "n": n, "addons": addons }
 }
 
-// What a take-over of `t` (a `targetOf` client) would adopt, as the first run's card and
-// the Issues view's suggestion both count it (omad-8c50i.8): `{n, addons}`, `status`'s
-// `adoptable_addons` in addons; from a binary without it, `adoptable`, which counts
-// folders, in folders, never called addons.
+// The offer's sentence: over several clients, how many addons on how many of them; over
+// one, that client and its own count.
+function takeOverSentence(offer) {
+  var one = offer.clients.length === 1
+  var slots = { "n": offer.n, "m": offer.clients.length, "client": offer.clients[0].displayName || offer.clients[0].id }
+  if (one) return copy(offer.addons ? "state.empty.take_over.client" : "state.empty.take_over.client.folders", slots)
+  return copy(offer.addons ? "state.empty.take_over.clients" : "state.empty.take_over.clients.folders", slots)
+}
+
+// Whether a `viewState` answer is the take-over sentence, whose two buttons Enter and `n`
+// press with no row to act on.
+function offersTakeOver(state) {
+  return !!state && state.state === "empty" && !!state.action && state.action.name === "see_take_over"
+}
+
+// What a take-over of `t` (a `targetOf` client) would adopt, as the Issues view's
+// suggestion counts it (omad-8c50i.8): `{n, addons}`, `status`'s `adoptable_addons` in
+// addons; from a binary without it, `adoptable`, which counts folders, in folders, never
+// called addons.
 function takeOverCount(t) {
   if (t && typeof t.adoptableAddons === "number") return { "n": t.adoptableAddons, "addons": true }
   return { "n": t ? num(t.adoptable) : 0, "addons": false }
-}
-
-// The first run's cards above the views (1n2p.32, design doc §6.4), one at a time, in
-// order: take over the addons already on a client that manages none; record Lua errors
-// on a client without BugGrabber, when a build is known for it (the `errors` read's own
-// install command); then the keybinding tip, after the panel was first opened by mouse,
-// while the `keyHint` setting is On. With no client here, the views' welcome card comes
-// first and none of these shows. `input` is `{summary, targets, errors (reduceErrors),
-// dismissed ({kind: [client ids]}, "Not now" for the shell's lifetime), keyHint,
-// openedByMouse, pluginId}`. A card is `{kind, target, title, sentence, line, action,
-// buttons: [{name, text, tooltip}]}`; null when none is due.
-function onboardingCard(input) {
-  var i = input && typeof input === "object" ? input : {}
-  if (!i.summary) return null
-  var live = liveTargets(i.targets)
-  if (live.length === 0) return null
-  var dismissed = i.dismissed && typeof i.dismissed === "object" ? i.dismissed : {}
-  var skipped = function(kind, id) { return Array.isArray(dismissed[kind]) && dismissed[kind].indexOf(id) !== -1 }
-  // A button with the key that presses it (omad-0f54m): Enter the first, n Not now.
-  var button = function(name, text) {
-    return { "name": name, "text": text, "tooltip": withKey(text, name === "not_now" ? "not_now" : "onboard", "onboarding") }
-  }
-  var notNow = button("not_now", copy("onboard.not_now"))
-  var name = function(t) { return t.displayName || t.id }
-  var t = takeOverTarget(live, "", function(x) { return skipped("adopt", x.id) })
-  if (t) {
-    // What the take-over adopts, then the folders it leaves, in the plan sheet's words.
-    var count = takeOverCount(t)
-    var others = num(t.unmanaged) - num(t.adoptable)
-    var sentence = copy(count.addons ? "onboard.adopt.sentence" : "onboard.adopt.sentence.folders", { "n": count.n })
-    if (others > 0) sentence += " " + copy("onboard.adopt.others", { "n": others })
-    return { "kind": "adopt", "target": t.id, "title": copy("onboard.adopt.title", { "client": name(t) }),
-      "sentence": sentence, "line": "", "action": null,
-      "buttons": [button("take_over", copy("installed.take_over")), notNow] }
-  }
-  var read = i.errors && Array.isArray(i.errors.targets) ? i.errors.targets : []
-  for (var b = 0; b < live.length; b++) {
-    var c = live[b]
-    if (!capturesNothing(c) || skipped("buggrabber", c.id)) continue
-    var e = read.filter(function(x) { return x && x.id === c.id })[0]
-    if (!e || !e.install || !e.install.runnable) continue
-    return { "kind": "buggrabber", "target": c.id, "title": copy("onboard.buggrabber.title", { "client": name(c) }),
-      "sentence": copy("onboard.buggrabber.sentence"), "line": "", "action": e.install,
-      "buttons": [button("install", copy("errors.capture.install")), notNow] }
-  }
-  if (i.keyHint === true && i.openedByMouse === true && !skipped("keyhint", "")) {
-    return { "kind": "keyhint", "target": "", "title": copy("onboard.keyhint.title"), "sentence": copy("onboard.keyhint.sentence"),
-      "line": keyHintLine(i.pluginId), "action": null,
-      "buttons": [button("copy", copy("onboard.keyhint.copy")), button("not_now", copy("onboard.keyhint.done"))] }
-  }
-  return null
-}
-
-// Whether the first run's BugGrabber card needs the `errors` read to know if a build
-// exists: a client here records nothing and no read is at hand.
-function needsCaptureRead(targets, errors) {
-  return !errors && liveTargets(targets).some(capturesNothing)
 }
 
 // The path a player typed into the path box, made usable: surrounding blanks gone, a
@@ -2712,7 +2746,10 @@ function barTooltip(status, ctx) {
   var facts = barFacts(status, c)
   if (facts.state === "broken") {
     var phase = str(c.phase)
-    var head = phase === "missing" ? "bar.missing" : phase === "incompatible" ? "bar.incompatible"
+    // Another contract: the panel card's own title, which says which of the two is
+    // behind (`ctx.incompatible.kind`, too_new when unknown, as phaseCard; omad-8c50i.29).
+    var behind = c.incompatible && c.incompatible.kind === "too_old" ? "too_old" : "too_new"
+    var head = phase === "missing" ? "bar.missing" : phase === "incompatible" ? "card." + behind + ".title"
       : status && status.failed === true ? "bar.failed" : "bar.unreachable"
     return [copy(head), copy("bar.hints.broken")]
   }
@@ -3289,13 +3326,16 @@ function activityClients(a) {
   return out
 }
 
-// The activity bar's first words: what runs, by name.
+// The activity bar's first words: what runs, by name. A read says its label, which the
+// service takes from Words.js and which names the addon or client it reads
+// (omad-8c50i.23); one with none, its resource's words.
 function activityHeadline(a, targets) {
   if (a.kind === "check") return copy("activity.check")
   if (a.kind === "read") {
+    if (str(a.label) !== "") return a.label
     var read = a.resource === "search" ? "activity.search" : (a.resource === "changelog" ? "activity.changelog"
       : (a.resource === "addon_info" ? "activity.addon_info" : ""))
-    return read ? copy(read) : a.label
+    return copy(read || "activity.verb.generic")
   }
   var keys = activityRowKeys(a)
   var verb = a.op && COPY.hasOwnProperty("activity.verb." + a.op) ? copy("activity.verb." + a.op) : ""
@@ -3451,10 +3491,11 @@ function isChange(item) {
 // any other command.
 // The result line of a command whose envelope reports no items: what it did. An undo
 // names the change it reverted and where; a dismissal counts the errors that stopped
-// being new. "" for any other command.
-function commandResultLine(command, data) {
+// being new. "" for any other command. `ctx` (`{targets, home}`) words a failure it
+// names (failureTitle).
+function commandResultLine(command, data, ctx) {
   // A pasted list applied (1n2p.37), in History's word for a sync.
-  if (command === "sync") return syncResultLine(data)
+  if (command === "sync") return syncResultLine(data, ctx)
   // The GitHub section's two changes (omad-r0to), in its words.
   if (command === "auth github") {
     return copy(data && data.configured === true ? "settings.github.result.stored" : "settings.github.result.cleared")
@@ -3481,12 +3522,15 @@ function commandResultLine(command, data) {
       .filter(function(n) { return n !== "" }) : []
     return added.length ? copy("addclient.result", { "clients": joinNames(added) }) : copy("addclient.result.none")
   }
+  // Every line below names clients by player name (omad-8c50i.22): `ctx.targets`.
+  var known = ctx && ctx.targets
   if (command === "undo" && data.kind === "repair") {
     var undone = data.reverted && typeof data.reverted === "object" ? data.reverted : {}
     var ids = revertedIds(undone)
     var n = Array.isArray(data.repairs) ? data.repairs.length : 0
-    return (undone.kind === "undo" ? "Redid repair" : "Undid repair") + (ids.length ? " on " + joinNames(ids) : "")
-      + " (" + plural(n, "change") + ")"
+    var counted = { "n": n, "clients": clientNames(known, ids) }
+    if (undone.kind === "undo") return ids.length ? copy("result.redo.repair", counted) : copy("result.redo.repair.nowhere", counted)
+    return ids.length ? copy("result.undo.repair", counted) : copy("result.undo.repair.nowhere", counted)
   }
   if (command === "undo") {
     var reverted = data.reverted && typeof data.reverted === "object" ? data.reverted : {}
@@ -3500,55 +3544,63 @@ function commandResultLine(command, data) {
       var id = txs[i] && txs[i].target ? str(txs[i].target.id) : ""
       if (txs[i] && txs[i].status === "failed") {
         if (id && failedAt.indexOf(id) === -1) failedAt.push(id)
-        if (!why && txs[i].error) why = str(txs[i].error.message)
+        if (!why && txs[i].error) why = failureTitle(txs[i].error, { "targets": ctx && ctx.targets, "home": ctx && ctx.home, "target": id })
         continue
       }
       if (id && where.indexOf(id) === -1) where.push(id)
     }
     if (txs.length === 0 && reverted.target) where.push(str(reverted.target.id))
+    // The kind in the undo sheet's words; "the last change" when the CLI named none.
+    var change = str(reverted.kind) !== "" ? changeWord(reverted.kind) : copy("result.undo.last_change")
     var line = (where.length || failedAt.length === 0)
-      ? "Undid " + (str(reverted.kind) || "the last change") + (where.length ? " on " + joinNames(where) : "")
-      : "Undid nothing"
-    return failedAt.length ? line + "; not on " + joinNames(failedAt) + (why ? ": " + why : "") : line
+      ? copy(where.length ? "result.undo" : "result.undo.nowhere", { "change": change, "clients": clientNames(known, where) })
+      : copy("result.undo.none")
+    if (failedAt.length === 0) return line
+    return line + "; " + copy(why ? "result.undo.not_on" : "result.undo.not_on.bare", { "clients": clientNames(known, failedAt), "why": why })
   }
   if (command === "errors dismiss") {
     var targets = Array.isArray(data.targets) ? data.targets : []
     var count = 0
-    var names = []
+    var seen = []
     for (var t = 0; t < targets.length; t++) {
       var n = targets[t] ? num(targets[t].errors) : 0
       count += n
-      if (n > 0 && targets[t].target) names.push(str(targets[t].target.id))
+      if (n > 0 && targets[t].target) seen.push(str(targets[t].target.id))
     }
-    return count === 0 ? "No new errors to dismiss"
-      : "Dismissed " + plural(count, "new error") + " on " + joinNames(names)
+    // In the button's words, Mark as seen.
+    return count === 0 ? copy("result.dismiss.none") : copy("result.dismiss", { "n": count, "clients": clientNames(known, seen) })
   }
-  return backupResultLine(command, data)
+  return backupResultLine(command, data, ctx)
 }
 
-function backupResultLine(command, data) {
+function backupResultLine(command, data, ctx) {
   var targets = Array.isArray(data.targets) ? data.targets : [data]
+  var known = ctx && ctx.targets
+  var idOf = function(t) { return t && t.target && t.target.id ? str(t.target.id) : "" }
   if (command === "backup restore") {
-    var where = data.target && data.target.id ? " on " + data.target.id : ""
+    // The client by player name, an addon's settings as "WeakAuras'", and WTF/ as what
+    // it holds (omad-8c50i.22).
+    var client = data.target && data.target.id ? sheetClient(known, str(data.target.id), "") : ""
     if (data.mode === "addons") {
-      var names = (Array.isArray(data.addons) ? data.addons : []).map(function(a) { return str(a.addon) + "'s" })
-      return "Restored " + joinNames(names) + " settings" + where
+      var owners = joinNames((Array.isArray(data.addons) ? data.addons : []).map(function(a) { return possessive(a.addon) }))
+      return copy(client ? "result.restore.addons" : "result.restore.addons.nowhere", { "owners": owners, "client": client })
     }
-    return "Restored the whole WTF/" + where
+    return client ? copy("result.restore.whole", { "owner": possessive(client) }) : copy("result.restore.whole.nowhere")
   }
   if (command === "backup create") {
-    var made = targets.filter(function(t) { return t && t.backup }).map(function(t) { return t.target && t.target.id ? t.target.id : "" })
+    var made = targets.filter(function(t) { return t && t.backup }).map(idOf)
     // A client that failed is said, with its error: a partial run is not "backed up".
     var broke = targets.filter(function(t) { return t && t.error })
-    var failure = broke.length
-      ? "; " + joinNames(broke.map(function(t) { return t.target && t.target.id ? t.target.id : "" })) + " failed: " + str(broke[0].error.message)
-      : ""
-    return (made.length ? "Backed up " + joinNames(made) : broke.length ? "No backup was made" : "No backup was needed") + failure
+    var line = copy(made.length ? "result.backup" : broke.length ? "result.backup.none_made" : "result.backup.not_needed",
+      { "clients": clientNames(known, made) })
+    if (broke.length === 0) return line
+    return line + "; " + copy("result.backup.failed", { "clients": clientNames(known, broke.map(idOf)),
+      "why": failureTitle(broke[0].error, { "targets": known, "home": ctx && ctx.home, "target": idOf(broke[0]) }) })
   }
   if (command === "backup prune") {
     var count = 0
     for (var i = 0; i < targets.length; i++) count += targets[i] && Array.isArray(targets[i].pruned) ? targets[i].pruned.length : 0
-    return "Deleted " + plural(count, "backup")
+    return copy("result.backups_pruned", { "n": count })
   }
   return ""
 }
@@ -3564,16 +3616,30 @@ function failedItems(env) {
       var item = items[j]
       if (!item || !(item.error || item.status === "failed")) continue
       var error = item.error && typeof item.error === "object" ? item.error : {}
-      out.push({ "name": str(item.name) || str(item.request), "error": error })
+      out.push({ "name": str(item.name) || str(item.request), "error": error,
+        "target": targets[i] && targets[i].target ? str(targets[i].target.id) : str(item.target) })
     }
   }
   return out
 }
 
+// A failed item as a result line says it (omad-8c50i.18): "{addon}: {title}" when its
+// code has words, else "{addon} failed: {message}".
+function failedItemText(failed, ctx) {
+  var c = ctx && typeof ctx === "object" ? ctx : {}
+  var words = errorWords(failed.error, { "targets": c.targets, "home": c.home, "target": failed.target, "addon": failed.name })
+  return words ? failed.name + ": " + words.title : copy("result.item_failed", { "addon": failed.name, "why": str(failed.error.message) })
+}
+
+// `text`, and how many more it stands for when there are some: "… (and 2 more)".
+function andMore(text, n) {
+  return n > 0 ? copy("result.and_more", { "text": text, "n": n }) : text
+}
+
 // A pasted list applied (1n2p.37): how many addons it changed, on how many clients; an
 // addon installed here from another source was kept as its sheet said (never a
-// failure); any other failure is named with its message, as every result's is.
-function syncResultLine(data) {
+// failure); any other failure is named in its code's words, as every result's is.
+function syncResultLine(data, ctx) {
   var targets = Array.isArray(data.targets) ? data.targets : []
   var changed = 0
   var touched = 0
@@ -3588,7 +3654,7 @@ function syncResultLine(data) {
       else if (item && item.status === "failed") {
         var error = item.error && typeof item.error === "object" ? item.error : {}
         if (error.code === "ownership_conflict") kept++
-        else failed.push({ "name": shareName(item), "error": error })
+        else failed.push({ "name": shareName(item), "error": error, "target": targets[i].target ? str(targets[i].target.id) : "" })
       }
     }
     if (changed > before) touched++
@@ -3597,15 +3663,16 @@ function syncResultLine(data) {
     : touched > 1 ? copy("share.result.clients", { "n": changed, "m": touched }) : copy("share.result", { "n": changed })
   if (kept > 0) line += " · " + copy("share.result.kept", { "n": kept })
   if (failed.length) {
-    line += " · " + copy("share.result.failed", { "addon": failed[0].name, "why": str(failed[0].error.message) })
+    line += " · " + copy("share.result.failed", { "addon": failed[0].name, "why": failureTitle(failed[0].error,
+      { "targets": ctx && ctx.targets, "home": ctx && ctx.home, "target": failed[0].target, "addon": failed[0].name }) })
     if (failed.length > 1) line += " " + copy("share.result.more", { "n": failed.length - 1 })
   }
   return line
 }
 
 // The fixes of a partial result's failed items, as buttons when the classifier accepts
-// them (one per command).
-function itemFixes(env) {
+// them (one per command), each named for what it does (`label`, fixLabel).
+function itemFixes(env, targets) {
   var out = []
   var seen = {}
   var failed = failedItems(env)
@@ -3615,16 +3682,82 @@ function itemFixes(env) {
     var fix = cliAction(error.fix, error.fix_argv, false)
     if (!fix.runnable || seen[fix.command]) continue
     seen[fix.command] = true
+    fix.label = fixLabel(fix, targets, false)
     out.push(fix)
   }
   return out
 }
 
-function resultLine(env, context, targets) {
+// What an install's operand names, for its button: a GitHub or git repository's name, a
+// file's name, a source's own slug or a catalog name; "" for a number, which names
+// nothing a player knows (its source then says it).
+function installName(operand) {
+  var s = str(operand).replace(/@[^\/]*$/, "")
+  var ref = /^([a-z]+):(.*)$/.exec(s)
+  var tail = function(path) { return path.replace(/\/+$/, "").replace(/.*\//, "").replace(/\.git$/, "") }
+  if (!ref) return s.indexOf("/") !== -1 ? tail(s) : s
+  if (ref[1] === "gh" || ref[1] === "git" || ref[1] === "file") return tail(ref[2])
+  return /^\d+$/.test(ref[2]) ? "" : ref[2]
+}
+
+// An install's words, by the addon's `name` when the caller knows it, else what its
+// `ref` names (installName), else its source ("Install from WoWInterface"); never the
+// ref itself (omad-8c50i.23).
+function installWords(name, ref) {
+  var shown = str(name) || installName(ref)
+  if (shown) return copy("card.fix.install", { "name": buttonName(shown) })
+  var source = refSource(str(ref))
+  return source ? copy("card.fix.install.from", { "source": source }) : copy("activity.label.install_any")
+}
+
+// A failure's or a failed item's fix, named for what it does (design doc §6.5,
+// omad-8c50i.17): from the omaddons command its argv runs, never its display text, with
+// clients by player name. The contract's `error.fix` carries no `action`, so the argv's
+// command chooses, in the Issues view's words where it has them. An argv this table does
+// not know is "Try the fix", or "Try another way" for an alternative.
+function fixLabel(action, targets, alternative) {
+  var fallback = copy(alternative === true ? "card.fix.try_another" : "card.fix.try")
+  if (!action || !Array.isArray(action.argv)) return fallback
+  var p = argvParts(action.argv)
+  var client = function(id) { return buttonName(sheetClient(targets, id, "")) }
+  var one = p.operands.length === 1 ? buttonName(p.operands[0]) : ""
+  if (p.path === "update" && p.operands.length === 1) return copy("issues.fix.update_addon", { "addon": one })
+  if (p.path === "update" && p.operands.length === 0) {
+    return p.target ? copy("issues.fix.update_client", { "client": client(p.target) }) : copy("issues.fix.update_all")
+  }
+  if (p.path === "install" && p.operands.length === 1) {
+    if (p.flags.indexOf("--reinstall") !== -1) return copy("issues.fix.reinstall", { "addon": one })
+    return installWords("", p.operands[0])
+  }
+  if (p.path === "outdated") return copy("issues.fix.check")
+  if (p.path === "search" && one) return copy("card.fix.search", { "name": one })
+  if (p.path === "adopt") {
+    return p.target ? copy("issues.fix.take_over", { "owner": possessive(client(p.target)) }) : copy("card.fix.take_over")
+  }
+  if (p.path === "undo") return copy("card.fix.undo")
+  // (A repair, `doctor fix`, runs only in its bound flow: the classifier refuses it here,
+  // so it is never a fix button.)
+  if (p.path === "doctor explain") return copy("card.fix.explain")
+  if (p.path === "status") return copy("issues.fix.refresh")
+  if (p.path === "errors") return copy("issues.fix.errors")
+  if (p.path === "backup create") {
+    return p.target ? copy("issues.fix.backup_client", { "client": client(p.target) }) : copy("issues.fix.backup_all")
+  }
+  if (p.path === "targets rm" && one) return copy("state.action.forget", { "client": client(p.operands[0]) })
+  return fallback
+}
+
+// `asked` is what the request named, for what a failure acted on (errorWords):
+// `{argv, target, addon, ref}`, as Model.askedOf gives it.
+function resultLine(env, context, targets, asked) {
   if (!envelopeOk(env)) return "omaddons did not answer"
   // A repair's report is an answer whatever its exit (a dry run that plans exits 1).
   if (doctorResult(env)) return doctorResultLine(env, context, targets)
-  if (!env.ok) return env.error && typeof env.error.message === "string" ? env.error.message : "omaddons failed"
+  // A failure in its code's words, never its message, when the code has words.
+  var a = asked && typeof asked === "object" ? asked : {}
+  var ctx = { "targets": targets, "home": context && typeof context === "object" ? str(context.HOME) : "",
+    "argv": a.argv, "target": a.target, "addon": a.addon, "ref": a.ref }
+  if (!env.ok) return env.error && typeof env.error === "object" ? failureTitle(env.error, ctx) || "omaddons failed" : "omaddons failed"
   var data = env.data && typeof env.data === "object" ? env.data : {}
   var targets = Array.isArray(data.targets) ? data.targets : [data]
   var changed = 0
@@ -3641,14 +3774,15 @@ function resultLine(env, context, targets) {
   }
   var verb = RESULT_VERBS[env.command] || "Done:"
   var failed = failedItems(env)
-  var own = commandResultLine(env.command, data)
+  var own = commandResultLine(env.command, data, ctx)
+  var failure = failed.length > 0 ? failedItemText(failed[0], ctx) : ""
   var line = own ? own
-    : !reportsItems && failed.length === 0 && !RESULT_VERBS[env.command] ? "Done"
-    : changed === 0 && failed.length === 0 && env.command === "update" ? "Everything was up to date"
-    : failed.length === 0 ? verb + " " + plural(changed, "addon") + (touched > 1 ? " on " + plural(touched, "client") : "")
-    : (changed > 0 ? verb + " " + changed + " of " + (changed + failed.length) + "; " : "")
-      + failed[0].name + " failed: " + str(failed[0].error.message)
-      + (failed.length > 1 ? " (and " + (failed.length - 1) + " more)" : "")
+    : !reportsItems && failed.length === 0 && !RESULT_VERBS[env.command] ? copy("result.done")
+    : changed === 0 && failed.length === 0 && env.command === "update" ? copy("result.up_to_date")
+    : failed.length === 0 ? copy(touched > 1 ? "result.changed.clients" : "result.changed",
+      { "verb": verb, "addons": plural(changed, "addon"), "clients": plural(touched, "client") })
+    : andMore(changed > 0 ? copy("result.changed.failed", { "verb": verb, "n": changed, "total": changed + failed.length, "failure": failure })
+      : failure, failed.length - 1)
   var reload = reloadOf(targets)
   if (reload === "reload") line += " · /reload in game"
   if (reload === "restart") line += " · restart the game"
@@ -3656,14 +3790,19 @@ function resultLine(env, context, targets) {
 }
 
 // Buttons from a failure's `fix_argv` and alternatives, where the classifier accepts
-// them; the rest stay text.
-function fixButtons(env) {
+// them; the rest stay text. Each is named for what it does (`label`, fixLabel, with
+// `targets` for the clients' player names); an alternative is marked so.
+function fixButtons(env, targets) {
   var out = []
   var error = env && env.error && typeof env.error === "object" ? env.error : null
   if (!error) return out
   if (Array.isArray(error.fix_argv)) {
     var fix = cliAction(error.fix, error.fix_argv, false)
-    if (fix.runnable) out.push(fix)
+    if (fix.runnable) {
+      fix.alternative = false
+      fix.label = fixLabel(fix, targets, false)
+      out.push(fix)
+    }
   }
   if (Array.isArray(error.alternatives)) {
     for (var i = 0; i < error.alternatives.length; i++) {
@@ -3671,7 +3810,10 @@ function fixButtons(env) {
       if (!alt || !Array.isArray(alt.argv)) continue
       // An alternative is a suggestion: `{display, argv}`, its display shell-quoted.
       var action = cliAction(alt.display || alt.argv.join(" "), alt.argv, false)
-      if (action.runnable) out.push(action)
+      if (!action.runnable) continue
+      action.alternative = true
+      action.label = fixLabel(action, targets, true)
+      out.push(action)
     }
   }
   return out
@@ -3690,14 +3832,14 @@ function searchFixOf(env) {
 }
 
 // A failure's fix buttons, but the one Search for it stands for (omad-z5il): Search for it
-// is the fix then, so what is left is marked an alternative (never labelled "Fix").
-function fixButtonsBesideSearch(env) {
+// is the fix then, so what is left is marked an alternative, and named as one.
+function fixButtonsBesideSearch(env, targets) {
   var word = searchFixOf(env)
-  var fixes = fixButtons(env)
+  var fixes = fixButtons(env, targets)
   if (word === "") return fixes
   return fixes.filter(function(fix) {
     return !(fix.argv && fix.argv.length === 3 && fix.argv[1] === "search" && fix.argv[2] === word)
-  }).map(function(fix) { return Object.assign({}, fix, { "alternative": true }) })
+  }).map(function(fix) { return Object.assign({}, fix, { "alternative": true, "label": fixLabel(fix, targets, true) }) })
 }
 
 function warningMessages(env, code) {
@@ -3730,7 +3872,7 @@ function ambiguityChoices(env) {
       if (argv[j] === "--addon" && j + 1 < argv.length) value = str(argv[j + 1])
       else if (str(argv[j]).indexOf("--addon=") === 0) value = argv[j].slice(8)
     }
-    if (value) out.push({ "addon": value, "label": value.indexOf("folder:") === 0 ? "the " + value.slice(7) + " folder" : value })
+    if (value) out.push({ "addon": value, "label": value.indexOf("folder:") === 0 ? copy("card.choice.folder", { "folder": value.slice(7) }) : value })
   }
   return out
 }
@@ -3788,6 +3930,133 @@ function staleText(env, targets) {
   return copy("stale.banner", { "what": known("stale.changed.") || copy("stale.changed.unknown") })
 }
 
+// ------------------------------------------------ a failure in words (omad-8c50i.18)
+
+// What a request's argv acted on, as the CLI templates write it: the client after `-t`,
+// and after `--` an addon by name or a ref (`gh:owner/repo`, `wowi:123`).
+function argvSubject(argv) {
+  var a = Array.isArray(argv) ? argv : []
+  var target = ""
+  var subject = ""
+  for (var i = 0; i < a.length; i++) {
+    if ((a[i] === "-t" || a[i] === "--target") && i + 1 < a.length) target = str(a[i + 1])
+    if (a[i] === "--") {
+      subject = str(a[i + 1])
+      break
+    }
+  }
+  var ref = /^[a-z]+:\S/.test(subject) ? subject : ""
+  return { "target": target, "addon": ref ? "" : subject, "ref": ref }
+}
+
+// The command an argv ran, its path's first word: "undo", "backup"…; "" for none.
+function argvCommand(argv) {
+  var a = Array.isArray(argv) ? argv : []
+  for (var i = a[0] === "omaddons" ? 1 : 0; i < a.length; i++) {
+    var word = str(a[i])
+    if (word === "--") return ""
+    if (/^[a-z][a-z-]*$/.test(word)) return word
+  }
+  return ""
+}
+
+// What request `r` acted on, for its failure's words (errorWords): its argv, and the
+// slots its spec named. A planned change runs `omaddons apply <id>`, which names
+// nothing, so its words take what its preview named: the spec's argv, else its slots.
+function askedOf(r) {
+  var req = r && typeof r === "object" ? r : {}
+  var spec = req.spec && typeof req.spec === "object" ? req.spec : {}
+  var slots = spec.slots && typeof spec.slots === "object" ? spec.slots : {}
+  var argv = req.purpose === "planned" ? (Array.isArray(spec.cli) ? spec.cli : null) : (Array.isArray(req.argv) ? req.argv : null)
+  return { "argv": argv, "target": str(slots.target), "addon": str(slots.addon), "ref": str(slots.ref) }
+}
+
+// A ref's source as a player reads it (§6.3): "GitHub", "WoWInterface"…; "" for none,
+// or a prefix no source has.
+function refSource(ref) {
+  var match = /^([a-z]+):/.exec(str(ref))
+  return match && ["gh", "wowi", "tukui", "wowace", "git", "file"].indexOf(match[1]) !== -1 ? sourceWords(match[1]) : ""
+}
+
+// A path a failure names, as a player may read it: the home as "~", and an account's
+// name under WTF/Account never shown (M3-D21).
+function failurePath(path, home) {
+  var p = str(path).replace(/(\/WTF\/Account\/)[^\/]+/g, "$1…")
+  var h = str(home).replace(/\/+$/, "")
+  return h && (p === h || p.indexOf(h + "/") === 0) ? "~" + p.slice(h.length) : p
+}
+
+// The words of a failure (`error`: an envelope's or an item's), chosen from its code and
+// `details`, never its message (design doc §6.1, §6.5.2): `{title, sentence, buttons}`,
+// or null for a code with no words (a newer CLI's), whose message is all there is.
+// `ctx` is `{targets, argv, target, addon, ref, home}`: the clients, for their player
+// names; what the request it answered acted on (askedOf); the session's home, to
+// shorten a path. (failureWords is a request's that ended with no envelope.)
+function errorWords(error, ctx) {
+  var e = error && typeof error === "object" ? error : {}
+  var words = ERROR_WORDS.hasOwnProperty(str(e.code)) ? ERROR_WORDS[e.code] : null
+  if (typeof words !== "function") return null
+  var c = ctx && typeof ctx === "object" ? ctx : {}
+  var d = e.details && typeof e.details === "object" ? e.details : {}
+  var subject = argvSubject(c.argv)
+  var items = Array.isArray(d.items) ? d.items : []
+  var itemRef = ""
+  for (var i = 0; i < items.length && !itemRef; i++) if (items[i] && /^[a-z]+:\S/.test(str(items[i].request))) itemRef = str(items[i].request)
+  var ref = str(d.ref) || subject.ref || (/^[a-z]+:\S/.test(str(c.ref)) ? str(c.ref) : "") || itemRef
+  var source = refSource(ref)
+  var clientId = str(d.target) || str(d.selector) || subject.target || str(c.target)
+  var ops = Array.isArray(d.ops) ? d.ops : []
+  // A repository's or a slug's name stands for its addon (installName); a number from
+  // another source never.
+  var refName = ref ? installName(ref) : ""
+  // A client by its player name only: an id no client read has stays unsaid (§6.3).
+  var named = function(id) {
+    var t = id ? targetById(c.targets, id) : null
+    return t ? str(t.displayName) || str(t.id) : ""
+  }
+  var client = named(clientId)
+  var command = argvCommand(c.argv)
+  // A backup command's operand is a backup id, never an addon: the details name the addon.
+  var operand = command === "backup" ? "" : subject.addon
+  var addon = str(c.addon) || operand || str(d.addon) || (ops.length && ops[0] ? str(ops[0].folder) : "") || refName
+  // The sources an ambiguous name could mean (omad-8c50i.19): "GitHub and WoWInterface".
+  var refs = (Array.isArray(d.refs) ? d.refs : []).concat(Array.isArray(d.candidates) ? d.candidates : [])
+  var sources = []
+  for (var k = 0; k < refs.length; k++) {
+    var from = refSource(typeof refs[k] === "string" ? refs[k] : refs[k] && refs[k].ref)
+    if (from && sources.indexOf(from) === -1) sources.push(from)
+  }
+  // A limit in bytes as a size (§6.9); a limit of entries or a ratio has no unit to say.
+  var bytes = /bytes/i.test(str(d.config_key) + " " + str(d.constant))
+  var said = words(d, {
+    "client": client,
+    "whoseClient": possessive(client),
+    "addon": addon,
+    "whose": possessive(addon),
+    "source": source,
+    "sources": joinNames(sources),
+    "github": /^gh:/.test(ref),
+    "git": /^git:/.test(ref),
+    "time": clockText(d.reset_at),
+    "folder": str(d.folder),
+    "owner": str(d.owner),
+    "ownerClient": named(str(d.owner_target)),
+    "path": failurePath(d.path, c.home),
+    "host": str(d.host),
+    "command": command,
+    "measured": bytes && typeof d.measured === "number" ? bytesText(d.measured) : "",
+    "limit": bytes && typeof d.limit === "number" ? bytesText(d.limit) : "",
+    "retryable": e.retryable === true
+  })
+  return { "title": str(said.title), "sentence": str(said.sentence), "buttons": Array.isArray(said.buttons) ? said.buttons : [] }
+}
+
+// A failure's one line: its title when its code has words, else its message.
+function failureTitle(error, ctx) {
+  var words = errorWords(error, ctx)
+  return words ? words.title : str(error && error.message)
+}
+
 // A failure's fix as text, when it is no button: prose, or an argv the classifier
 // refuses (M3-D2); "" when fixButtons shows it.
 function fixText(env) {
@@ -3824,12 +4093,14 @@ function addonsDirArgv(target) {
 }
 
 // The settings sheet's "Everything else: config.toml" (omad-r0to): the config file
-// `config` reported, in the player's editor through Omarchy's own launcher (a literal
-// tool, an argv); null for a path that is not absolute and one line.
+// `config` reported, in the editor `omarchy default editor` chose, through Omarchy's own
+// launcher, `omarchy-launch-editor` (a literal tool, an argv; omad-8c50i.16); null for a
+// path that is not absolute and one line. The service runs it (openInEditor), so a
+// missing launcher is said, never silent.
 function configEditorArgv(path) {
   var p = str(path)
   if (!PATH_PATTERN.test(p) || utf8Length(p) > PATH_MAX_BYTES) return null
-  return ["omarchy-launch-config-editor", p]
+  return ["omarchy-launch-editor", p]
 }
 
 // -------------------------------------------------------------- the views' states (1n2p.19)
@@ -3933,7 +4204,8 @@ function stateNotice(kind, sentence, action) {
 }
 
 // The quiet line over rows a read is replacing (design doc §7.2): "Searching…" while a
-// newer query runs over the last one's results (1n2p.25), else "Updating…".
+// newer query runs over the last one's results (1n2p.25), else "Refreshing…": never
+// "Updating…", the verb of a pending update (omad-8c50i.33).
 function refreshingText(view) {
   return copy(view === "search" ? "state.refreshing.search" : "state.refreshing")
 }
@@ -3997,8 +4269,9 @@ function skippedNotices(skipped) {
 // search's query, and whether the full network lane refused the search for that query
 // and client (omad-xyip6.19): it is not on its way, so the view says it did not finish,
 // with Try again, whatever else the lane searches. The answer is `{view, state, glyph,
-// sentence, detail, action, refreshing, notices}`, `action` and each notice's `{name,
-// text}` or null.
+// sentence, detail, action, actions, refreshing, notices}`, `action` and each notice's
+// `{name, text}` or null; `actions` is every button of an empty state, `action` first
+// (the take-over sentence has two, each with its `key`, omad-8c50i.39).
 function viewState(view, input) {
   var i = input && typeof input === "object" ? input : {}
   var s = i.service && typeof i.service === "object" ? i.service : {}
@@ -4015,14 +4288,28 @@ function viewState(view, input) {
   // Rows on screen: the view's data, or rows from elsewhere (Issues lists `status`'s
   // problems before Lua errors are read).
   var have = viewHas(view, s, query, filter) || num(i.rows) > 0
-  var out = { "view": view, "state": "rows", "glyph": 0, "sentence": "", "detail": "", "action": null,
+  var out = { "view": view, "state": "rows", "glyph": 0, "sentence": "", "detail": "", "action": null, "actions": [],
     "refreshing": have && (reading || (view === "updates" && s.checking === true)), "notices": [] }
   var set = function(state, sentence, action) {
     out.state = state
     out.glyph = STATE_GLYPHS.hasOwnProperty(state) ? STATE_GLYPHS[state] : (EMPTY_GLYPHS[view] || 0)
     out.sentence = sentence
     out.action = action || null
+    out.actions = action ? [action] : []
   }
+  // With nothing managed in scope, Updates and Addons offer the addons already there
+  // (omad-8c50i.39): See what can be taken over (Enter) opens Issues, whose rows hold each
+  // client's take-over; Not now (n) turns `takeOverHint` Off, for good.
+  var offerTakeOver = function(offer) {
+    set("empty", takeOverSentence(offer), stateAction("see_take_over"))
+    out.action.key = keyHint("enter", view)
+    var notNow = stateAction("not_now")
+    notNow.key = keyHint("not_now", view)
+    out.actions = [out.action, notNow]
+    out.glyph = EMPTY_GLYPHS.installed
+  }
+  var offer = (view === "updates" || view === "installed") && s.takeOverPutAway !== true
+    && boolSetting(s.settings, "takeOverHint", true) ? takeOverOffer(targets, filter) : null
   // A missing client's scope (design doc §2.2, §6.5.2): one card in every view saying
   // what happened, with Rescan clients and, when its own problem offers the plain
   // `targets rm`, Forget; what a view still has of it (Issues lists that problem) stays
@@ -4103,12 +4390,10 @@ function viewState(view, input) {
   if (view === "updates") {
     if (!filter && targets.length === 0) set("empty", "")
     // Nothing managed in scope has nothing to check (omad-8c50i.4, design doc §2.1 "First
-    // run"): the addons already there to take over, else Search. The take-over names the
-    // client the first run's card does, and stays after its Not now.
+    // run"): the addons already there to take over (omad-8c50i.39), else Search.
+    else if (offer) offerTakeOver(offer)
     else if (managesNone(targets, filter)) {
-      var adopt = takeOverTarget(targets, filter)
-      if (adopt) set("empty", copy("state.empty.updates.adopt", { "client": adopt.displayName || adopt.id }), stateAction("take_over"))
-      else set(filtered ? "filteredEmpty" : "empty", copy(filter ? "state.empty.updates.none.client" : "state.empty.updates.none",
+      set(filtered ? "filteredEmpty" : "empty", copy(filter ? "state.empty.updates.none.client" : "state.empty.updates.none",
         { "client": client }), stateAction("search"))
       out.glyph = EMPTY_GLYPHS.installed
     }
@@ -4116,7 +4401,8 @@ function viewState(view, input) {
     else set(filtered ? "filteredEmpty" : "empty", copy(filter ? "state.empty.updates.client" : "state.empty.updates",
       { "client": client, "age": sinceText(oldestCheck(targets, filter), nowMs) }), checkStale ? stateAction("check") : null)
   } else if (view === "installed") {
-    set(filtered ? "filteredEmpty" : "empty", copy(filter ? "state.empty.installed.client" : "state.empty.installed", { "client": client }),
+    if (offer) offerTakeOver(offer)
+    else set(filtered ? "filteredEmpty" : "empty", copy(filter ? "state.empty.installed.client" : "state.empty.installed", { "client": client }),
       stateAction("search"))
   } else if (view === "search") {
     set("empty", copy("state.empty.search.query", { "query": query }))
@@ -4227,9 +4513,10 @@ function installedCount(lists, filter, query) {
 // A row's action, as a template run: Enter's, and `p`'s pin or unpin.
 function rowAction(row, which) {
   var slots = { "target": row.target, "addon": row.name }
-  if (which === "pin") return row.pinned ? { "template": "unpin", "slots": slots, "label": "Unpin " + row.name }
-    : { "template": "pin", "slots": slots, "label": "Pin " + row.name }
-  if (which === "update") return { "template": "update_addon", "slots": slots, "label": "Update " + row.name, "shown": [shownOf(row)] }
+  var named = { "addon": row.name }
+  if (which === "pin") return row.pinned ? { "template": "unpin", "slots": slots, "label": copy("activity.label.unpin", named) }
+    : { "template": "pin", "slots": slots, "label": copy("activity.label.pin", named) }
+  if (which === "update") return { "template": "update_addon", "slots": slots, "label": copy("activity.label.update", named), "shown": [shownOf(row)] }
   // Skip this release on an update row, Offer again on a skipped one (RG-36): the row's
   // own release by its id, and its revision where it has one; nothing otherwise.
   if (which === "skip" && (row.kind === "update" || row.kind === "skipped")) {
@@ -4242,8 +4529,8 @@ function rowAction(row, which) {
     return { "template": release.revision ? verb + "_rev" : verb, "slots": slots,
       "label": label.length <= LABEL_MAX_CHARS ? label : copy(id, { "addon": row.name, "version": "" }).replace(/ +/g, " ").trim() }
   }
-  if (which === "reinstall") return { "template": "reinstall", "slots": slots, "label": "Reinstall " + row.name }
-  if (which === "remove") return { "template": "remove", "slots": slots, "label": "Remove " + row.name }
+  if (which === "reinstall") return { "template": "reinstall", "slots": slots, "label": copy("activity.label.reinstall", named) }
+  if (which === "remove") return { "template": "remove", "slots": slots, "label": copy("activity.label.remove", named) }
   return null
 }
 
@@ -4298,7 +4585,9 @@ var NOTE_ELSEWHERE = ["running_unknown", "widget_outdated", "tx_in_progress", "s
 //   - each client's problems under its player name, the client whose problem is most
 //     severe first, each by severity in the order `status` ranked them;
 //   - `status`'s recommendations (`commands`) that no problem row already runs
-//     ("Suggested"), a client's only when the scope is that client or All;
+//     ("Suggested"), a client's only when the scope is that client or All; then, under
+//     All only, the panel's own keybinding tip (keyTipRow, omad-8c50i.21) when `tips`
+//     (`{keyHint, openedByMouse, pluginId}`) says it is due;
 //   - the warnings of the last `status` the view shows ("Notes"), under All only.
 // A section is `{key, title, count, rows}`. A row is fixFields' and its `kind`
 // (problem, suggestion, note), a stable `key`, `target`, `client`, `severity` with its
@@ -4317,7 +4606,7 @@ function noteWords(warning, about, targets) {
   return COPY.hasOwnProperty("issues.note." + code) ? copy("issues.note." + code) : str(warning.message)
 }
 
-function issueSections(statusTargets, warnings, filter, machineIssues, commands) {
+function issueSections(statusTargets, warnings, filter, machineIssues, commands, tips) {
   var targets = Array.isArray(statusTargets) ? statusTargets : []
   var sections = []
   var offered = []
@@ -4377,6 +4666,11 @@ function issueSections(statusTargets, warnings, filter, machineIssues, commands)
       "title": suggestionText(str(cmd.action), parts, targets)
     }, fixFields(issueFix(cmd, targets), null, cmd, false, false)))
   }
+  var tip = !filter ? keyTipRow(tips) : null
+  if (tip) {
+    tip.key = keyOf(tip.key)
+    suggested.push(tip)
+  }
   if (suggested.length) sections.push({ "key": "suggested", "title": copy("issues.section.suggested"), "count": "", "rows": suggested })
 
   // The warnings this view shows, by code: a code this build has words for gets them,
@@ -4412,6 +4706,26 @@ function issueSections(statusTargets, warnings, filter, machineIssues, commands)
   return sections
 }
 
+// The keybinding tip as a Suggested row of the Issues view (omad-8c50i.21): due after the
+// panel was opened by mouse in this shell session while the `keyHint` setting is On.
+// Its sentence says where the line goes, the line is code-styled, and its buttons are
+// Copy the line (Enter, y) and Not now (n), both of which turn `keyHint` Off for good
+// (IssuesView.qml). It is a suggestion: no count, badge or state sees it. `tip` names
+// it for the view; null when it is not due.
+function keyTipRow(tips) {
+  var t = tips && typeof tips === "object" ? tips : {}
+  if (t.keyHint !== true || t.openedByMouse !== true) return null
+  var copyLine = copy("issues.keyhint.copy")
+  var notNow = copy("issues.keyhint.not_now")
+  return Object.assign(fixFields(null, null, null, false, false), {
+    "kind": "suggestion", "key": "s/keyhint", "tip": "keyhint", "target": "", "client": "", "severity": "", "severityWord": "",
+    "urgent": false, "band": "", "glyph": SUGGESTION_GLYPH, "title": copy("issues.suggest.keyhint"),
+    "prose": copy("issues.suggest.keyhint.sentence"), "text": keyHintLine(t.pluginId), "primary": "copy",
+    "buttons": [{ "name": "copy", "text": copyLine, "tooltip": withKey(copyLine, "copy", "issues") },
+      { "name": "not_now", "text": notNow, "tooltip": withKey(notNow, "not_now", "issues") }]
+  })
+}
+
 // What a `status` recommendation is about, in a sentence (design doc §6.5.1's actions),
 // from its action and the typed facts of `status` it names: the client its `-t` selects,
 // the addons its argv names, the counts `status` gives that client.
@@ -4428,7 +4742,7 @@ function suggestionText(action, parts, targets) {
     return copy(target ? "issues.suggest.update" : "issues.suggest.update.clients", slots)
   }
   if (action === "adopt") {
-    // The first run's card's count and unit (omad-8c50i.8).
+    // The take-over's count and unit (omad-8c50i.8).
     var count = takeOverCount(target)
     slots.n = count.n
     if (slots.n === 0) return copy("issues.suggest.adopt.unknown", slots)
@@ -5345,7 +5659,7 @@ function undoSheet(env, context, targets) {
   var names = []
   ids.forEach(function(id) { var n = sheetClient(targets, id, ""); if (names.indexOf(n) === -1) names.push(n) })
   var kind = str(reverted.kind)
-  var change = COPY.hasOwnProperty("sheet.change." + kind) ? copy("sheet.change." + kind) : copy("sheet.change.other")
+  var change = changeWord(kind)
   var date = dateText(reverted.at) || copy("sheet.date.unknown")
   var items = []
   if (repair) {
@@ -5591,11 +5905,12 @@ function planItemLine(item) {
   var from = str(it.from_version)
   var to = str(it.to_version)
   var words = []
-  if (op === "update") words = ["Update", addon, from, to ? "→ " + to : "", where ? "on " + where : ""]
-  else if (op === "install") words = ["Install", addon, to, where ? "on " + where : ""]
-  else if (op === "remove") words = ["Remove", addon, from, where ? "from " + where : ""]
-  else if (op === "reinstall") words = ["Reinstall", addon, to || from, where ? "on " + where : ""]
-  else words = [op ? op.charAt(0).toUpperCase() + op.slice(1) : "Change", addon, where ? "on " + where : ""]
+  var on = where ? copy("plan.item.on", { "client": where }) : ""
+  if (op === "update") words = [copy("plan.item.update"), addon, from, to ? "→ " + to : "", on]
+  else if (op === "install") words = [copy("plan.item.install"), addon, to, on]
+  else if (op === "remove") words = [copy("plan.item.remove"), addon, from, where ? copy("plan.item.from", { "client": where }) : ""]
+  else if (op === "reinstall") words = [copy("plan.item.reinstall"), addon, to || from, on]
+  else words = [op ? op.charAt(0).toUpperCase() + op.slice(1) : copy("plan.item.change"), addon, on]
   return words.filter(function(w) { return w !== "" }).join(" ")
 }
 
@@ -5621,11 +5936,11 @@ function changeLines(shown, selection) {
   var out = []
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i] && typeof rows[i] === "object" ? rows[i] : {}
-    var name = nonEmpty(row.addon) || "an addon"
+    var name = nonEmpty(row.addon) || copy("change.an_addon")
     var at = -1
     for (var j = 0; j < items.length && at === -1; j++) if (used.indexOf(j) === -1 && partners(row, items[j])) at = j
     if (at === -1) {
-      out.push(name + (nonEmpty(row.target_id) ? " on " + row.target_id : "") + " is no longer part of it")
+      out.push(nonEmpty(row.target_id) ? copy("change.gone.on", { "addon": name, "client": row.target_id }) : copy("change.gone", { "addon": name }))
       continue
     }
     used.push(at)
@@ -5633,25 +5948,26 @@ function changeLines(shown, selection) {
     var both = function(field) { return nonEmpty(row[field]) !== null && nonEmpty(item[field]) !== null }
     var differs = function(field) { return both(field) && !sameField(field, row[field], item[field]) }
     if (differs("to_version")) {
-      out.push(name + " " + item.to_version + " is now the newest")
+      out.push(copy("change.newest", { "addon": name, "version": item.to_version }))
     } else {
-      var version = nonEmpty(item.to_version) ? " " + item.to_version : ""
-      if (differs("release_id")) out.push(name + version + " is another release now")
-      if (differs("asset")) out.push(name + version + " comes in another file now (" + item.asset + ")")
+      // Its name, with the version the plan takes where it says one.
+      var versioned = [name, nonEmpty(item.to_version) || ""].filter(function(p) { return p !== "" }).join(" ")
+      if (differs("release_id")) out.push(copy("change.release", { "addon": versioned }))
+      if (differs("asset")) out.push(copy("change.asset", { "addon": versioned, "asset": item.asset }))
     }
-    if (differs("source")) out.push(name + " comes from " + item.source + " now")
-    if (differs("channel")) out.push(name + " follows " + item.channel + " now")
+    if (differs("source")) out.push(copy("change.source", { "addon": name, "source": item.source }))
+    if (differs("channel")) out.push(copy("change.channel", { "addon": name, "channel": item.channel }))
     if (differs("from_version")) {
       var where = nonEmpty(row.target_id) || nonEmpty(item.target_id)
-      out.push(name + (where ? " on " + where : "") + " is at " + item.from_version + " now")
+      out.push(copy(where ? "change.at.on" : "change.at", { "addon": name, "client": where, "version": item.from_version }))
     }
     var noRow = MATCH_FIELDS.filter(function(f) { return nonEmpty(row[f]) === null })
     var noPlan = MATCH_FIELDS.filter(function(f) { return nonEmpty(item[f]) === null })
-    if (noRow.length) out.push("the view did not show " + name + "'s " + fieldWords(noRow))
-    if (noPlan.length) out.push("the preview did not say " + name + "'s " + fieldWords(noPlan))
+    if (noRow.length) out.push(copy("change.unshown", { "addon": name, "fields": fieldWords(noRow) }))
+    if (noPlan.length) out.push(copy("change.unsaid", { "addon": name, "fields": fieldWords(noPlan) }))
   }
   for (var k = 0; k < items.length; k++) {
-    if (used.indexOf(k) === -1) out.push("Also: " + planItemLine(items[k]) + " (not in the view)")
+    if (used.indexOf(k) === -1) out.push(copy("change.also", { "item": planItemLine(items[k]) }))
   }
   return out
 }
@@ -5659,8 +5975,10 @@ function changeLines(shown, selection) {
 // The dialog's heading for a plan that differs from the view: its first three changes.
 function changeHeading(lines) {
   var all = Array.isArray(lines) ? lines : []
-  if (all.length === 0) return "Changed since you looked"
-  return "Changed since you looked: " + all.slice(0, 3).join("; ") + (all.length > 3 ? "; and " + (all.length - 3) + " more" : "")
+  if (all.length === 0) return copy("change.heading")
+  var changes = all.slice(0, 3).join("; ")
+  return all.length > 3 ? copy("change.heading.more", { "changes": changes, "n": all.length - 3 })
+    : copy("change.heading.some", { "changes": changes })
 }
 
 // The fix of the first warning with `code`, as text ("" for none).
@@ -5867,20 +6185,21 @@ function repairActionLine(action, context, targets) {
   if (op === "chmod") {
     var mode = str(a.mode || a.octal_mode)
     var was = str(pre.mode)
-    return "chmod " + mode + " " + path + (was ? " (was " + was + ")" : "")
-      + (exposesMode(mode) && !exposesMode(was) ? " (readable by other users again)" : "")
+    var chmod = copy(was ? "repair.action.chmod.was" : "repair.action.chmod", { "mode": mode, "path": path, "was": was })
+    return exposesMode(mode) && !exposesMode(was) ? copy("repair.action.readable_again", { "action": chmod }) : chmod
   }
   if (op === "write_file") {
+    var sized = typeof a.bytes === "number"
     if (typeof a.backup === "string" || pre.kind === "file") {
-      return "Rewrite " + path + " (" + (typeof a.bytes === "number" ? bytesText(a.bytes) + "; " : "")
-        + "the old file is kept for undo)"
+      return copy(sized ? "repair.action.rewrite.size" : "repair.action.rewrite", { "path": path, "size": sized ? bytesText(a.bytes) : "" })
     }
-    return "Create " + path + (typeof a.bytes === "number" && a.bytes > 0 ? " (" + bytesText(a.bytes) + ")" : "")
+    return sized && a.bytes > 0 ? copy("repair.action.create.size", { "path": path, "size": bytesText(a.bytes) })
+      : copy("repair.action.create", { "path": path })
   }
   if (op === "rename_noreplace") {
     var to = displayPath(a.to || a.to_rel, context, targets)
-    if (a.activation === true) return "Reactivate the interrupted change's journal (" + to + "); the next change finishes it"
-    return "Move " + path + " to " + to
+    if (a.activation === true) return copy("repair.action.reactivate", { "path": to })
+    return copy("repair.action.move", { "path": path, "to": to })
   }
   return op.replace(/_/g, " ") + " " + path
 }
@@ -5928,8 +6247,11 @@ function doctorPreviewDecision(spec, env, context, targets) {
   // A prune is no repair transaction: Undo last never brings snapshots back.
   if (result.actions.length > 0 || result.delegated.length > 0) effects.push(sheetEffect("undo_last", copy("sheet.effect.undo_last")))
   var label = str(spec && spec.label)
+  // The problem repairRequest's label names, after its own words.
+  var named = copy("activity.label.repair", { "problem": "" })
   decision.sheet = finishSheet({
-    "title": label.indexOf("Repair: ") === 0 && label.length > 8 ? copy("sheet.title.repair", { "problem": label.slice(8) })
+    "title": label.indexOf(named) === 0 && label.length > named.length
+      ? copy("sheet.title.repair", { "problem": label.slice(named.length) })
       : copy("sheet.title.repair.unnamed"),
     "items": items, "effects": effects, "confirmLabel": copy("sheet.confirm.repair")
   })
@@ -5940,21 +6262,20 @@ function doctorPreviewDecision(spec, env, context, targets) {
 function doctorResultLine(env, context, targets) {
   var r = doctorResult(env)
   if (!r) return ""
-  if (r.error) return str(r.error.message) || "The repair was refused"
+  if (r.error) return str(r.error.message) || copy("repair.refused")
   var after = r.summary.findingsAfter
-  var remains = plural(after, "finding") + (after === 1 ? " remains" : " remain")
-  if (r.state === "DONE_FAILED") return "The repair failed and was rolled back; nothing changed"
-  if (r.state === "DONE_PARTIAL") return "Partly repaired (" + plural(r.summary.actionsTaken, "change") + "); " + remains
+  var remains = copy("repair.remains", { "n": after })
+  if (r.state === "DONE_FAILED") return copy("repair.failed")
+  if (r.state === "DONE_PARTIAL") return copy("repair.partly", { "changes": plural(r.summary.actionsTaken, "change"), "remains": remains })
   if (r.summary.actionsTaken > 0 && r.actions.length > 0) {
-    var n = r.actions.length
-    return "Repaired: " + repairActionLine(r.actions[0], context, targets) + (n > 1 ? " (and " + (n - 1) + " more)" : "")
+    return andMore(copy("repair.done", { "action": repairActionLine(r.actions[0], context, targets) }), r.actions.length - 1)
   }
   var pruned = r.prunes.filter(function(p) { return p.outcome === "pruned" && Array.isArray(p.pruned) && p.pruned.length > 0 })
   if (pruned.length > 0) {
     return copy("result.snapshots_pruned", { "snapshots": plural(pruned[0].pruned.length, "undo snapshot"),
       "client": sheetClient(targets, str(pruned[0].target), str(pruned[0].key)) })
   }
-  return "Nothing was repaired" + (after > 0 ? "; " + remains + " (see Issues)" : "")
+  return after > 0 ? copy("repair.none.remains", { "remains": remains }) : copy("repair.none")
 }
 
 // One evidence value as text, or null to leave it out.
@@ -5964,7 +6285,7 @@ function evidenceText(value, context, targets) {
   if (typeof value === "number" && isFinite(value)) return String(value)
   if (Array.isArray(value) && value.length > 0 && value.every(function(v) { return typeof v === "string" })) {
     var shown = value.slice(0, 5).map(function(v) { return v.charAt(0) === "/" ? displayPath(v, context, targets) : v })
-    return shown.join(", ") + (value.length > 5 ? " and " + (value.length - 5) + " more" : "")
+    return value.length > 5 ? copy("list.and_more", { "items": shown.join(", "), "n": value.length - 5 }) : shown.join(", ")
   }
   return null
 }
@@ -6001,7 +6322,7 @@ function explainLines(env, context, targets) {
     var remediation = inst.remediation && typeof inst.remediation === "object" ? inst.remediation : {}
     if (remediation.command) lines.push("  In a terminal: " + str(remediation.command))
   }
-  if (instances.length > WIDGET_EXPLAIN_INSTANCES_MAX) lines.push("(and " + (instances.length - WIDGET_EXPLAIN_INSTANCES_MAX) + " more)")
+  if (instances.length > WIDGET_EXPLAIN_INSTANCES_MAX) lines.push(copy("list.more", { "n": instances.length - WIDGET_EXPLAIN_INSTANCES_MAX }))
   if (instances.length === 0) lines.push("No instance found now; it may be resolved")
   if (env.incomplete && typeof env.incomplete === "object" && env.incomplete.limit) {
     lines.push("The check was cut short (" + str(env.incomplete.limit).replace(/_/g, " ") + "); this may be incomplete")
@@ -6018,6 +6339,9 @@ function explainFor(explanation, row) {
 if (typeof module !== "undefined") {
   module.exports = {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    SWITCH_ON: SWITCH_ON,
+    SWITCH_OFF: SWITCH_OFF,
+    andMore: andMore,
     SETTING_RULES: SETTING_RULES,
     setting: setting,
     intSetting: intSetting,
@@ -6028,6 +6352,8 @@ if (typeof module !== "undefined") {
     panelSettingRows: panelSettingRows,
     steppedSetting: steppedSetting,
     typedPath: typedPath,
+    editPlaceholder: editPlaceholder,
+    editHelp: editHelp,
     settingsSections: settingsSections,
     githubSettingRows: githubSettingRows,
     otherSettingRows: otherSettingRows,
@@ -6079,6 +6405,8 @@ if (typeof module !== "undefined") {
     pasteArgv: pasteArgv,
     exportRequest: exportRequest,
     syncRequest: syncRequest,
+    shareButtons: shareButtons,
+    noClient: noClient,
     exportedList: exportedList,
     syncSheet: syncSheet,
     finishSheet: finishSheet,
@@ -6129,11 +6457,10 @@ if (typeof module !== "undefined") {
     clientPath: clientPath,
     KEY_HINT_KEY: KEY_HINT_KEY,
     keyHintLine: keyHintLine,
-    onboardingCard: onboardingCard,
     managesNone: managesNone,
-    takeOverTarget: takeOverTarget,
+    takeOverOffer: takeOverOffer,
+    offersTakeOver: offersTakeOver,
     takeOverCount: takeOverCount,
-    needsCaptureRead: needsCaptureRead,
     PATH_MAX_BYTES: PATH_MAX_BYTES,
     badgeText: badgeText,
     reduceList: reduceList,
@@ -6165,10 +6492,18 @@ if (typeof module !== "undefined") {
     itemFixes: itemFixes,
     isSafeUrl: isSafeUrl,
     fixButtons: fixButtons,
+    fixLabel: fixLabel,
+    installName: installName,
+    installWords: installWords,
     searchFixOf: searchFixOf,
     fixButtonsBesideSearch: fixButtonsBesideSearch,
     staleText: staleText,
     fixText: fixText,
+    argvSubject: argvSubject,
+    askedOf: askedOf,
+    failurePath: failurePath,
+    errorWords: errorWords,
+    failureTitle: failureTitle,
     VIEWS: VIEWS,
     VIEW_TITLES: VIEW_TITLES,
     KEY_CONTEXTS: KEY_CONTEXTS,
@@ -6178,7 +6513,6 @@ if (typeof module !== "undefined") {
     keyScopes: keyScopes,
     keyRow: keyRow,
     panelKey: panelKey,
-    onboardingKey: onboardingKey,
     dialogKey: dialogKey,
     helpKey: helpKey,
     keyHint: keyHint,
@@ -6294,6 +6628,7 @@ if (typeof module !== "undefined") {
     backupView: backupView,
     backupSections: backupSections,
     backupRequest: backupRequest,
+    backupNothing: backupNothing,
     pruneRequest: pruneRequest,
     restoreBlocked: restoreBlocked,
     backupAddons: backupAddons,
@@ -6339,6 +6674,8 @@ if (typeof module !== "undefined") {
     SHEET_GLYPHS: SHEET_GLYPHS,
     SHEET_URGENT: SHEET_URGENT,
     sheetClient: sheetClient,
+    clientNames: clientNames,
+    changeWord: changeWord,
     selectionItem: selectionItem,
     reasonEffects: reasonEffects,
     confirmSheet: confirmSheet,
@@ -6389,6 +6726,7 @@ if (typeof module !== "undefined") {
     windowEventAction: windowEventAction,
     FULL_SCAN_MAX_AGE_MS: FULL_SCAN_MAX_AGE_MS,
     fullScanDue: fullScanDue,
+    scanFailedRecently: scanFailedRecently,
     scanHinted: scanHinted,
     scanAsked: scanAsked,
     LONG_LIST_ROWS: LONG_LIST_ROWS

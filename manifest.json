@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "a44.omaddons",
   "name": "omaddons",
-  "version": "0.3.0-rc.3",
+  "version": "0.3.0-rc.4",
   "author": "A44 Labs",
   "license": "MIT",
   "description": "World of Warcraft addons on every client: updates, Lua errors and WTF backups, from the omaddons CLI.",
@@ -11,8 +11,8 @@
     "bar-widget"
   ],
   "entryPoints": {
-    "service": "w-5cd67ac315fdac81/Service.qml",
-    "barWidget": "w-5cd67ac315fdac81/BarWidget.qml"
+    "service": "w-5b2fcfd3296b9d2f/Service.qml",
+    "barWidget": "w-5b2fcfd3296b9d2f/BarWidget.qml"
   },
   "barWidget": {
     "displayName": "omaddons",
@@ -35,6 +35,7 @@
       "notifyWhilePlaying": "Off",
       "refreshIntervalSec": 300,
       "keyHint": "On",
+      "takeOverHint": "On",
       "autoUpdate": "Off"
     },
     "schema": [
@@ -129,7 +130,18 @@
           "Off"
         ],
         "defaultValue": "On",
-        "description": "After the panel is first opened by mouse, a card shows the line that binds a key to it. Seeing it turns this Off."
+        "description": "After the panel is first opened by mouse, the Issues view suggests the line that binds a key to it. Its Copy the line and Not now turn this Off."
+      },
+      {
+        "key": "takeOverHint",
+        "type": "enum",
+        "label": "Offer the addons already there",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "defaultValue": "On",
+        "description": "While no client manages an addon, the Updates and Addons views offer the addons already there to take over and lead to the Issues view, which lists each client's take-over. Their Not now turns this Off; Issues keeps its take-overs."
       }
     ]
   },

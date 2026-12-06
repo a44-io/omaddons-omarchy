@@ -51,6 +51,8 @@ var asciiLower = Shared.asciiLower
 var shownOf = Shared.shownOf
 var possessive = Shared.possessive
 var sheetClient = Shared.sheetClient
+var clientNames = Shared.clientNames
+var changeWord = Shared.changeWord
 
 // ------------------------------------------------------------------ History (1n2p.30)
 
@@ -164,8 +166,7 @@ function historyTitle(kind, items, revertedKind) {
   for (var i = 0; i < items.length; i++) if (items[i].addon && addons.indexOf(items[i].addon) === -1) addons.push(items[i].addon)
   var slots = { "n": addons.length, "addon": addons.length === 1 ? addons[0] : "", "owner": addons.length === 1 ? possessive(addons[0]) : "" }
   if (kind === "undo") {
-    return revertedKind ? copy("history.title.undo", { "change": COPY.hasOwnProperty("sheet.change." + revertedKind)
-      ? copy("sheet.change." + revertedKind) : copy("sheet.change.other") }) : copy("history.title.undo.unknown")
+    return revertedKind ? copy("history.title.undo", { "change": changeWord(revertedKind) }) : copy("history.title.undo.unknown")
   }
   if (kind === "restore") return addons.length ? copy("history.title.restore.addons", slots) : copy("history.title.restore")
   if (kind === "pin") {
@@ -457,7 +458,6 @@ var VIEW_GLYPHS = { "updates": 0xF0CE1, "installed": 0xF0431, "search": 0xF0349,
 var KEY_CONTEXTS = [
   { "id": "panel", "title": "Anywhere" },
   { "id": "view", "title": "Every view" },
-  { "id": "onboarding", "title": "First-run card" },
   { "id": "updates", "title": "Updates" },
   { "id": "installed", "title": "Addons" },
   { "id": "search", "title": "Search" },
@@ -504,15 +504,15 @@ var KEYMAP = [
   { "keys": ["o"], "context": "view", "action": "open", "label": "open the chosen client's AddOns folder (under All, the row's client)", "hint": "o" },
   { "keys": ["b"], "context": "view", "action": "backup", "label": "back up the chosen client's settings now, or every client's", "hint": "b" },
   { "keys": ["d"], "context": "view", "action": "dismiss", "label": "mark the new Lua errors shown as seen", "hint": "d" },
-  { "keys": ["Enter", "Space"], "context": "onboarding", "action": "onboard", "label": "the card's first button (Take over, Install BugGrabber, Copy the line), while no row is highlighted", "hint": "Enter" },
-  { "keys": ["n"], "context": "onboarding", "action": "not_now", "label": "the card's Not now", "hint": "n" },
-  { "keys": ["Enter", "Space"], "context": "updates", "action": "enter", "label": "open the addon's page", "hint": "Enter" },
+  { "keys": ["Enter", "Space"], "context": "updates", "action": "enter", "label": "open the addon's page; with nothing managed, see what can be taken over", "hint": "Enter" },
+  { "keys": ["n"], "context": "updates", "action": "not_now", "label": "with nothing managed, stop offering the addons already there, for good", "hint": "n", "nothing": "Nothing to put away here" },
   { "keys": ["u"], "context": "updates", "action": "update", "label": "update this addon", "hint": "u", "nothing": "Nothing to update here" },
   { "keys": ["p"], "context": "updates", "action": "pin", "label": "pin or unpin it", "hint": "p", "nothing": "Nothing to pin here" },
   { "keys": ["e"], "context": "updates", "action": "notes", "label": "show or hide the release notes since its version", "hint": "e", "nothing": "No release notes here" },
   { "keys": ["S"], "context": "updates", "action": "skip", "label": "skip the release waiting, or offer a skipped one again", "hint": "S", "nothing": "Nothing to skip here" },
   { "keys": ["/"], "context": "updates", "action": "filter", "label": "filter the updates by name, source or state", "hint": "/", "nothing": "Nothing to filter here" },
-  { "keys": ["Enter", "Space"], "context": "installed", "action": "enter", "label": "open the addon's page", "hint": "Enter" },
+  { "keys": ["Enter", "Space"], "context": "installed", "action": "enter", "label": "open the addon's page; with nothing managed, see what can be taken over", "hint": "Enter" },
+  { "keys": ["n"], "context": "installed", "action": "not_now", "label": "with nothing managed, stop offering the addons already there, for good", "hint": "n", "nothing": "Nothing to put away here" },
   { "keys": ["u"], "context": "installed", "action": "update", "label": "update this addon", "hint": "u", "nothing": "Nothing to update here" },
   { "keys": ["p"], "context": "installed", "action": "pin", "label": "pin or unpin it", "hint": "p", "nothing": "Nothing to pin here" },
   { "keys": ["x"], "context": "installed", "action": "remove", "label": "remove it, after a confirmation", "hint": "x", "nothing": "Nothing to remove here" },
@@ -525,9 +525,10 @@ var KEYMAP = [
   { "keys": ["u"], "context": "errors", "action": "update", "label": "update the addon the errors come from, when one is waiting", "hint": "u", "nothing": "Nothing to update here" },
   { "keys": ["r"], "context": "errors", "action": "restore", "label": "restore the addon's settings from a backup", "hint": "r", "nothing": "No settings to restore here" },
   { "keys": ["y"], "context": "errors", "action": "copy", "label": "copy a report of its errors, to send its author", "hint": "y", "nothing": "Nothing to copy here" },
-  { "keys": ["Enter", "Space"], "context": "issues", "action": "enter", "label": "run the row's fix (a repair previews first), or read why", "hint": "Enter" },
+  { "keys": ["Enter", "Space"], "context": "issues", "action": "enter", "label": "run the row's fix (a repair previews first), or read why; on the key tip, copy its line", "hint": "Enter" },
   { "keys": ["e"], "context": "issues", "action": "explain", "label": "read why: the problem's page, with the doctor's explanation", "hint": "e", "nothing": "Nothing to explain here" },
   { "keys": ["y"], "context": "issues", "action": "copy", "label": "copy the command a row shows, to run in a terminal", "hint": "y", "nothing": "Nothing to copy here" },
+  { "keys": ["n"], "context": "issues", "action": "not_now", "label": "put away the suggestion the panel made itself (the key tip), for good", "hint": "n", "nothing": "Nothing to put away here" },
   { "keys": ["Enter", "Space"], "context": "backups", "action": "enter", "label": "open this backup's page: the addon settings it holds, restore, delete", "hint": "Enter" },
   { "keys": ["r"], "context": "backups", "action": "restore", "label": "restore from this backup: choose what", "hint": "r", "nothing": "No settings to restore here" },
   { "keys": ["x"], "context": "backups", "action": "remove", "label": "delete this backup, after a confirmation", "hint": "x", "nothing": "Nothing to remove here" },
@@ -645,17 +646,6 @@ function panelKey(name, context) {
   return null
 }
 
-// What the key `name` does to the first run's card above the views while it `shows`
-// (omad-0f54m, design doc J5): "onboard", its first button, for Enter or Space while no
-// row is `highlighted`; "not_now" for n; "" for a key that stays the view's. The card
-// comes first, as it does on screen: a highlighted row keeps its Enter.
-function onboardingKey(name, shows, highlighted) {
-  if (shows !== true) return ""
-  var row = keyRow(name, "onboarding")
-  if (!row || (row.action === "onboard" && highlighted === true)) return ""
-  return row.action
-}
-
 // What a dialog does with the key `name` (KEYMAP's sheet rows): "cancel", "line",
 // "switch", "confirm", "press", or "inert" (every other key is the dialog's too, and
 // does nothing). A confirming key that is auto-repeat is inert: Yes needs a fresh press,
@@ -706,13 +696,11 @@ function contextTitle(id) {
 }
 
 // The key reference for `context` (a view's name, or "card"): its own rows first, then
-// the frame's, then a dialog's, each `{title, rows: [{hint, label}]}`. While the first
-// run's card shows (`onboarding`), its keys come first, as the card does on screen.
-function helpSections(context, onboarding) {
+// the frame's, then a dialog's, each `{title, rows: [{hint, label}]}`.
+function helpSections(context) {
   var ids = keyScopes(context).slice().reverse()
   // A view's box (Search's search box, Addons' filter box) right after its own keys.
   if (VIEW_BOXES.hasOwnProperty(context)) ids.splice(1, 0, VIEW_BOXES[context])
-  if (onboarding === true) ids.unshift("onboarding")
   ids = ids.concat(["sheet"])
   return ids.map(function(id) {
     return {
@@ -943,8 +931,9 @@ function updateRequest(filter, rows, targets, auto) {
   // The automatic update (RG-63): every client's, as `update --auto`, which takes only
   // what has settled; what it is expected to take leaves out each row that waits.
   var unattended = auto === true && !filter
-  var request = filter ? { "template": "update_target", "slots": { "target": filter }, "label": "Update " + sheetClient(targets, filter, "") }
-    : { "template": unattended ? "update_all_auto" : "update_all", "slots": {}, "label": "Update all" }
+  var request = filter ? { "template": "update_target", "slots": { "target": filter },
+    "label": copy("activity.label.update_client", { "client": sheetClient(targets, filter, "") }) }
+    : { "template": unattended ? "update_all_auto" : "update_all", "slots": {}, "label": copy("activity.label.update_all") }
   if (Array.isArray(rows)) {
     request.shown = rows.filter(function(r) {
       return !!r && r.kind === "update" && (!filter || r.target === filter) && !(unattended && r.autoEligibleAt)
@@ -958,11 +947,12 @@ function updateRequest(filter, rows, targets, auto) {
 // tell which change is last (M3-D37: never a guessed run), it opens History instead
 // (`history: true`), where every change is listed with its own undo (1n2p.30).
 function undoAction(lastChange) {
-  if (!lastChange) return { "label": "Undo last", "argv": null, "why": "nothing to undo" }
+  if (!lastChange) return { "label": copy("undo.last"), "argv": null, "why": copy("undo.why.nothing") }
   if (lastChange.unknown) return { "label": copy("history.undo_last.unknown"), "argv": null, "why": "", "history": true }
   var undo = lastChange.undo
-  if (!undo) return { "label": lastChange.label, "argv": null, "why": "nothing to undo" }
-  if (!undo.runnable) return { "label": lastChange.label, "argv": null, "why": "not a command the widget runs: " + undo.command }
+  if (!undo) return { "label": lastChange.label, "argv": null, "why": copy("undo.why.nothing") }
+  // Never the command line: that is for a terminal (omad-8c50i.22).
+  if (!undo.runnable) return { "label": lastChange.label, "argv": null, "why": copy("undo.why.refused") }
   return { "label": lastChange.label, "argv": undo.argv, "why": "" }
 }
 
@@ -1624,13 +1614,14 @@ function addonPage(input) {
   var versions = addonVersions(i, name, ref, records, statusTargets, nowMs, clients.length)
 
   // The release notes the page's read brought, newest first, lines after the Versions'
-  // (omad-z3ur): each version, its age, its text cut, and folded to its first line but
-  // the newest, unless Enter or a click changed it (`notesOpen`, by version).
+  // (omad-z3ur): each version, its age, its whole text as the CLI sent it (omad-8c50i.42:
+  // never cut again here), and folded to its first line but the newest, unless Enter or
+  // a click changed it (`notesOpen`, by version).
   var notesOpen = i.notesOpen && typeof i.notesOpen === "object" ? i.notesOpen : {}
   var notesFirst = clients.length + versions.lines.length
   var notes = info && info.changelog ? info.changelog.entries.map(function(e, n) {
     var age = e.publishedAt ? (sinceText(e.publishedAt, nowMs) || dateText(e.publishedAt)) : ""
-    var text = e.text.length > NOTES_MAX_CHARS ? e.text.slice(0, NOTES_MAX_CHARS - 1) + "…" : e.text
+    var text = e.text
     var first = noteFirstLine(text)
     var foldable = first !== text.trim()
     var open = notesOpen.hasOwnProperty(e.version) ? notesOpen[e.version] === true : n === 0
@@ -1660,6 +1651,9 @@ function addonPage(input) {
     "lines": clients.concat(versions.lines).concat(notes),
     "notes": notes,
     "moreUrl": moreUrl,
+    // What's new ends with the release page, for what the CLI itself cut: "More on
+    // GitHub", or "More on the web" for another safe host; "" with none (omad-8c50i.42).
+    "moreLink": moreUrl ? copy("page.notes.more", { "host": MORE_HOSTS[moreUrl.split("/")[2].toLowerCase()] || "the web" }) : "",
     "folders": folders,
     "needs": needs,
     "neededBy": neededBy,
@@ -1693,7 +1687,8 @@ function dependencyInstall(line, name) {
   var ok = !!line && typeof line === "object" && line.installed === true && !line.kind && str(line.target) !== "" && dep !== ""
   if (!ok) return { "text": copy("page.needs.install.any"), "action": null, "note": copy("page.needs.choose") }
   return { "text": copy("page.needs.install", { "client": str(line.client) }),
-    "action": { "template": "install", "slots": { "target": line.target, "ref": dep }, "label": "Install " + dep, "shown": [] },
+    "action": { "template": "install", "slots": { "target": line.target, "ref": dep },
+      "label": copy("activity.label.install", { "addon": dep }), "shown": [] },
     "note": "" }
 }
 
@@ -2337,12 +2332,12 @@ function rawLines(rawErrors, row) {
 // A search result's popularity: "2.1M downloads", "412 stars", or "".
 function popularityText(row) {
   var compact = function(n) {
-    if (n >= 1000000) return (Math.round(n / 100000) / 10) + "M"
-    if (n >= 1000) return (Math.round(n / 100) / 10) + "k"
+    if (n >= 1000000) return copy("number.millions", { "n": Math.round(n / 100000) / 10 })
+    if (n >= 1000) return copy("number.thousands", { "n": Math.round(n / 100) / 10 })
     return String(n)
   }
-  if (row && typeof row.downloads === "number") return compact(row.downloads) + " downloads"
-  if (row && typeof row.stars === "number") return compact(row.stars) + " stars"
+  if (row && typeof row.downloads === "number") return copy("search.popularity.downloads", { "n": compact(row.downloads) })
+  if (row && typeof row.stars === "number") return copy("search.popularity.stars", { "n": compact(row.stars) })
   return ""
 }
 
@@ -2352,14 +2347,14 @@ function popularityText(row) {
 // manager shows them, with one decimal under 100.
 function bytesText(n) {
   var value = num(n)
-  if (value < 1000) return value + " B"
-  var units = ["kB", "MB", "GB", "TB"]
+  if (value < 1000) return copy("size.b", { "n": value })
+  var units = ["size.kb", "size.mb", "size.gb", "size.tb"]
   var at = -1
   while (value >= 999.5 && at < units.length - 1) {
     value /= 1000
     at++
   }
-  return (value < 99.95 ? (Math.round(value * 10) / 10).toFixed(1) : String(Math.round(value))) + " " + units[at]
+  return copy(units[at], { "n": value < 99.95 ? (Math.round(value * 10) / 10).toFixed(1) : String(Math.round(value)) })
 }
 
 // `parts` without the empty ones, joined by " · " (design doc §6.9: never a trailing
@@ -2454,26 +2449,38 @@ function backupRow(t, b, index, nowMs) {
   }
 }
 
+// A client's settings folder as `status` reports it (omad-8c50i.40): "absent" for a
+// client never started, which has nothing to back up; "" from a binary before the field.
+function wtfOf(statusTarget) {
+  return statusTarget && statusTarget.backups ? str(statusTarget.backups.wtf) : ""
+}
+
 // A client card's lines (design doc §2.3, §7), only what the view's header has not said
 // for every client in scope (omad-8c50i.12; `shared` is `{auto, none}`, null for a card
 // that says all of its own): its automatic backups; how many backups and the room they
-// take, with the newest's age, or "No backups yet." (its heading names the client); its
-// undo data, when `status` measured it.
-function backupCardLines(t, status, nowMs, shared) {
+// take, with the newest's age, or "No backups yet." (its heading names the client), and
+// for a client never started that there is nothing to back up yet (`client`, its player
+// name, omad-8c50i.40); its undo data, when `status` measured it.
+function backupCardLines(t, status, nowMs, shared, client) {
   var said = shared || { "auto": "", "none": false }
   var lines = []
+  var absent = wtfOf(status) === "absent"
+  var name = client || (status ? str(status.displayName) : "") || t.id
   var auto = autoSentence(t.auto, t.freeBytes)
   if (auto && auto !== said.auto) lines.push(auto)
   if (t.unreadable) {
     // Its folder couldn't be listed: what it holds is unknown, never "none yet".
     lines.push(copy("backups.unreadable"))
   } else if (t.total === 0) {
-    if (!said.none) lines.push(copy("state.empty.backups"))
+    if (absent) lines.push(copy("backups.nothing_yet", { "client": name }))
+    else if (!said.none) lines.push(copy("state.empty.backups"))
   } else {
     // A card from `status` alone (the list unread) shows none, so it says no "0 shown".
     lines.push(dotted([copy("backups.count", { "n": t.total }), typeof t.bytes === "number" ? bytesText(t.bytes) : "",
       t.backups.length ? copy("backups.newest", { "when": backupWhen(t.backups[0], nowMs) }) : "",
       t.shown < t.total && !t.unlisted ? copy("backups.shown", { "shown": t.shown, "total": t.total }) : ""]))
+    // Backups kept from before its settings folder went.
+    if (absent) lines.push(copy("backups.nothing_now", { "client": name }))
   }
   var undo = status ? status.undoSnapshots : null
   if (undo && undo.count > 0) {
@@ -2493,10 +2500,12 @@ function backupCardLines(t, status, nowMs, shared) {
 // lists problems generically and never matches one by its id (M4-D48), and composes no
 // deletion of its own.
 //
-// The header holds the automatic-backup sentence the live clients in scope all share
-// ("Automatic backups are on." with what a backup is), and "No backups yet." when none
-// of them has one; a card then says neither. A missing client's card says all of its
-// own and counts for neither.
+// The header holds the automatic-backup sentence the live clients in scope all share,
+// with what a backup saves in every state ("Automatic backups are on." with when it
+// saves them; any other state with "A backup saves …"; alone when the clients' states
+// differ, omad-8c50i.40), and "No backups yet." when none of them has one; a card then
+// says neither. A missing client's card says all of its own and counts for neither. A
+// client never started (`backups.wtf` absent) has no Back up: nothing to back up yet.
 function backupView(backups, filter, nowMs, statusTargets) {
   var listed = backups && Array.isArray(backups.targets) ? backups.targets : []
   var known = Array.isArray(statusTargets) ? statusTargets : []
@@ -2524,7 +2533,11 @@ function backupView(backups, filter, nowMs, statusTargets) {
     "none": live.length > 0 && live.every(function(t) { return !t.unreadable && t.total === 0 })
   }
   var header = []
-  if (shared.auto) header.push(autoState(live[0].auto) === "on" ? shared.auto + " " + copy("backups.auto.on.what") : shared.auto)
+  if (shared.auto) {
+    header.push(shared.auto + " " + copy(autoState(live[0].auto) === "on" ? "backups.auto.on.what" : "backups.what"))
+  } else if (live.length > 0) {
+    header.push(copy("backups.what"))
+  }
   if (shared.none) header.push(copy("state.empty.backups"))
   var sections = []
   var index = 0
@@ -2536,8 +2549,9 @@ function backupView(backups, filter, nowMs, statusTargets) {
     // Titled with the client's player name, whether it runs (design doc §2.2).
     var group = clientGroup(known, t.id, "")
     sections.push({ "target": t.id, "title": group.title, "count": group.count,
-      "lines": backupCardLines(t, status, nowMs, live.indexOf(t) >= 0 ? shared : null),
-      "backUp": backupRequest(t.id, known),
+      "lines": backupCardLines(t, status, nowMs, live.indexOf(t) >= 0 ? shared : null, sheetClient(known, t.id, "")),
+      // null: never started, so nothing to back up yet (omad-8c50i.40).
+      "backUp": wtfOf(status) === "absent" ? null : backupRequest(t.id, known),
       "cleanUp": !!status && !!status.undoSnapshots && status.undoSnapshots.prunable > 0, "rows": rows })
   }
   return { "header": header, "sections": sections }
@@ -2553,6 +2567,22 @@ function backupSections(backups, filter, nowMs, statusTargets) {
 function backupRequest(filter, targets) {
   if (filter) return { "template": "backup_target", "slots": { "target": filter }, "label": "Back up " + sheetClient(targets, filter, "") }
   return { "template": "backup_all", "slots": {}, "label": "Back up all" }
+}
+
+// Why `b` backs nothing up (omad-8c50i.40): the chosen client was never started, or no
+// live client was, so no settings folder exists to back up; "" when one does, or when a
+// binary before `backups.wtf` does not say (it runs, as before). Under every client,
+// `backup create` backs up only the clients that have one.
+function backupNothing(filter, targets) {
+  var known = Array.isArray(targets) ? targets : []
+  if (filter) {
+    var t = targetById(known, filter)
+    if (!t || wtfOf(t) !== "absent") return ""
+    var kept = t.backups && num(t.backups.count) > 0
+    return copy(kept ? "backups.nothing_now" : "backups.nothing_yet", { "client": sheetClient(known, filter, "") })
+  }
+  var live = known.filter(function(t) { return !!t && t.missing !== true })
+  return live.length > 0 && live.every(function(t) { return wtfOf(t) === "absent" }) ? copy("backups.nothing_anywhere") : ""
 }
 
 // `x` on a backup: its deletion, previewed and bound (the plan sheet names it by date

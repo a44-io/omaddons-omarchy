@@ -54,7 +54,7 @@ function plural(n, one, many) {
 
 function joinNames(names) {
   if (names.length <= 1) return names.join("")
-  return names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
+  return copy("list.and", { "names": names.slice(0, -1).join(", "), "last": names[names.length - 1] })
 }
 
 function num(value) {
@@ -92,11 +92,11 @@ function sinceText(iso, nowMs) {
   var at = instantMs(iso)
   if (isNaN(at) || typeof nowMs !== "number") return ""
   var minutes = Math.max(0, Math.floor((nowMs - at) / 60000))
-  if (minutes < 1) return "just now"
-  if (minutes < 60) return minutes + " min ago"
+  if (minutes < 1) return copy("time.just_now")
+  if (minutes < 60) return copy("time.minutes", { "n": minutes })
   var hours = Math.floor(minutes / 60)
-  if (hours < 48) return plural(hours, "hour") + " ago"
-  return plural(Math.floor(hours / 24), "day") + " ago"
+  if (hours < 48) return copy("time.hours_ago", { "n": hours })
+  return copy("time.days_ago", { "n": Math.floor(hours / 24) })
 }
 
 // ------------------------------------------------------------ from activity (1n2p.18)
@@ -199,4 +199,17 @@ function sheetClient(targets, id, key) {
   for (var i = 0; key && i < list.length; i++) if (list[i] && list[i].key === key) return name(list[i])
   for (var j = 0; id && j < list.length; j++) if (list[j] && list[j].id === id) return name(list[j])
   return str(id)
+}
+
+// Clients by the names a player knows them by, joined ("Retail and Classic Era"); the
+// ids are `status`' (omad-8c50i.22).
+function clientNames(targets, ids) {
+  return joinNames((Array.isArray(ids) ? ids : []).map(function(id) { return sheetClient(targets, str(id), "") }))
+}
+
+// A change's kind as the undo sheet, History and the Undo button say it (omad-8c50i.22):
+// "update", "removal", "take-over"…; "change" for a kind with no word of its own.
+function changeWord(kind) {
+  var id = "sheet.change." + str(kind)
+  return str(kind) !== "" && COPY.hasOwnProperty(id) ? copy(id) : copy("sheet.change.other")
 }

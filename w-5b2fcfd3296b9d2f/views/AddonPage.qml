@@ -99,7 +99,7 @@ Item {
     copied = ""
     // A read the full network lane could not take (omad-xyip6.19): the page says so
     // where it would say "Reading about it…" (the service's `failed`), and the panel too.
-    if (svc.readAddonInfo(query) === false && frame) frame.laneFull()
+    if (svc.readAddonInfo(query, name) === false && frame) frame.laneFull()
     // Its changes come from History's read, made once if nothing read it yet (local).
     if (!svc.history && typeof svc.readHistory === "function") svc.readHistory()
   }
@@ -171,7 +171,7 @@ Item {
     versionsFor = line.target
     // Not taken by the full network lane: said under their heading and by the panel;
     // `v` closing and opening them asks again (omad-xyip6.19).
-    if (svc.readAddonReleases(page.ref) === false) frame.laneFull()
+    if (svc.readAddonReleases(page.ref, page.name) === false) frame.laneFull()
     // Brought into view at once, laid out first: the cursor on their first line (as a
     // key's move brings it), else their heading while the releases are read.
     column.forceLayout()
@@ -185,7 +185,7 @@ Item {
   // the list's or the read's, never a pasted link's text.
   function install(line) {
     if (!canChange || page.ref === "") return false
-    return frame.report(svc.run("install", { "target": line.target, "ref": page.ref }, "Install " + page.name, []))
+    return frame.report(svc.run("install", { "target": line.target, "ref": page.ref }, Model.copy("activity.label.install", { "addon": page.name }), []))
   }
 
   // Install it, beside a missing dependency (omad-z3ur): on the cursored client line's
@@ -573,6 +573,21 @@ Item {
           }
         }
       }
+    }
+
+    // What's new ends with the release page, for what the CLI itself cut: "More on
+    // GitHub" (omad-8c50i.42), as the Updates row's notes do.
+    Button {
+      objectName: "notesLink"
+      visible: !!root.page.moreLink && root.page.notes.length > 0
+      text: root.page.moreLink || ""
+      Accessible.role: Accessible.Link
+      Accessible.name: text
+      bordered: true
+      foreground: root.foreground
+      fontFamily: root.fontFamily
+      fontSize: Style.font.caption
+      onClicked: root.openWeb(root.page.moreUrl)
     }
 
     // ---- what it owns, needs and throws
